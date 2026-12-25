@@ -1,0 +1,31 @@
+{
+  "name": "mechanics-lab",
+  "version": "1.0.0",
+  "description": "ゲームメカニクスのラピッドプロトタイピングを行えるWebツール",
+  "scripts": {
+    "test": "node --test",
+    "dev": "vite",
+    "build": "vite build --base=./ --outDir docs && cp mechanics.schema.json sample.json docs/"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kanatafolt/mechanics-lab.git"
+  },
+  "keywords": [],
+  "author": "",
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/kanatafolt/mechanics-lab/issues"
+  },
+  "homepage": "https://github.com/kanatafolt/mechanics-lab#readme",
+  "dependencies": {
+    "ajv": "^8.20.0",
+    "lucide-react": "^1.96.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "prettier": "^3.10.3",
+    "vite": "^8.4.6"
+  }
+}
