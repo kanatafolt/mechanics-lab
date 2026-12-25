@@ -1,5 +1,26 @@
+import { actions, labels, arithmetic, numeric } from "./engine";
 import React from "react";
 import {
+  Crown,
+  Gem,
+  Coins,
+  KeyRound,
+  Lock,
+  Flag,
+  Target,
+  Trophy,
+  Skull,
+  Ghost,
+  Bug,
+  Leaf,
+  Moon,
+  Sun,
+  Snowflake,
+  Droplet,
+  Mountain,
+  Anchor,
+  Compass,
+  Clock,
   Grid3X3,
   GalleryHorizontalEnd,
   Layers,
@@ -49,6 +70,26 @@ export const icons = {
   star: Star,
   dice: Dices,
   none: Ban,
+  crown: Crown,
+  gem: Gem,
+  coins: Coins,
+  key: KeyRound,
+  lock: Lock,
+  flag: Flag,
+  target: Target,
+  trophy: Trophy,
+  skull: Skull,
+  ghost: Ghost,
+  bug: Bug,
+  leaf: Leaf,
+  moon: Moon,
+  sun: Sun,
+  snow: Snowflake,
+  drop: Droplet,
+  mountain: Mountain,
+  anchor: Anchor,
+  compass: Compass,
+  clock: Clock,
 };
 export const colors = {
   blue: "ブルー",
@@ -105,7 +146,7 @@ function Meter({ e, instant }) {
     last.current = to;
     const segments = ref.current.querySelectorAll("i div");
     const step =
-      segments.length > 1 ? Math.min(120, 490 / Math.abs(to - from)) : 180;
+      segments.length > 1 ? Math.min(60, 245 / Math.abs(to - from)) : 90;
     segments.forEach((el, i) => {
       el.getAnimations().forEach((anim) => anim.cancel());
       if (
@@ -170,7 +211,14 @@ function DiceFaces({ e, info, symbol }) {
         String(Math.floor((e.value % 100) / 10) * 10).padStart(2, "0"),
         e.value % 10,
       ];
-    else faces = Array(e.count).fill("–");
+    else {
+      let left = e.value - e.count;
+      faces = Array.from({ length: e.count }, () => {
+        const n = Math.min(left, e.sides - 1);
+        left -= n;
+        return 1 + n;
+      });
+    }
   }
   return (
     <div className={"diceGroup" + (multi ? " multi" : "")} title={info?.detail}>
@@ -255,6 +303,45 @@ function BackArt({ icon }) {
       </g>
       <I x="-18" y="-18" width="36" height="36" strokeWidth="1.6" />
     </svg>
+  );
+}
+function CounterValue({ e, run }) {
+  const [draft, set] = React.useState(null);
+  if (draft === null)
+    return (
+      <b
+        className="currentNumber"
+        title="現在値を編集"
+        onPointerDown={(ev) => ev.stopPropagation()}
+        onClick={(ev) => {
+          ev.stopPropagation();
+          set(String(e.value));
+        }}
+      >
+        {e.value}
+      </b>
+    );
+  function save() {
+    if (draft !== "")
+      run(Math.min(e.max, Math.max(0, Math.trunc(Number(draft)))) - e.value);
+    set(null);
+  }
+  return (
+    <input
+      type="number"
+      className="inline currentNumber"
+      aria-label="現在値"
+      autoFocus
+      onFocus={(ev) => ev.target.select()}
+      value={draft}
+      onChange={(ev) => set(ev.target.value)}
+      onBlur={save}
+      onKeyDown={(ev) => {
+        ev.stopPropagation();
+        if (ev.key === "Enter") ev.currentTarget.blur();
+        if (ev.key === "Escape") set(null);
+      }}
+    />
   );
 }
 export function Piece({
@@ -356,7 +443,7 @@ export function Piece({
           {label()}
         </div>
         <div className="score">
-          <b>{e.value}</b>
+          <CounterValue e={e} run={run} />
           <span>/ {e.max}</span>
           <div className="stepper">
             <Tool title="減らす" icon={ChevronLeft} onClick={() => run(-1)} />
@@ -387,7 +474,88 @@ export function Piece({
     </>
   );
 }
-export function Rules({ rules, targets, update, copyRule, options }) {
+const comparison = [">=", ">", "=", "!=", "<", "<="];
+const compareText = { ">=": "≥", "<=": "≤", "!=": "≠" };
+function sourceKey(ref) {
+  if (typeof ref === "number") return "";
+  if (typeof ref === "string") return ref;
+  return ref.shared ?? ":" + ref.parameter;
+}
+function ValueField({
+  title,
+  value,
+  choices,
+  change,
+  allowNumber = true,
+  left = false,
+}) {
+  const key = sourceKey(value);
+  return (
+    <div className="valueField">
+      <select
+        aria-label={title}
+        title={choices.find((t) => t.key === key)?.label || "固定値"}
+        value={key}
+        onChange={(ev) => {
+          const item = choices.find((t) => t.key === ev.target.value);
+          if (!item)
+            return change(choices.find((t) => t.key === key)?.value ?? 1);
+          change(
+            left
+              ? item.ref
+              : item.type === "parameter"
+                ? item.ref
+                : { shared: item.key },
+          );
+        }}
+      >
+        {allowNumber && <option value="">固定値</option>}
+        {choices.map((t) => (
+          <option key={t.key} value={t.key}>
+            {t.key === key
+              ? t.label.split(" ・ ").slice(1).join(" ・ ")
+              : t.label}
+          </option>
+        ))}
+      </select>
+      {typeof value === "number" && (
+        <Num aria-label={title + "の数値"} value={value} onChange={change} />
+      )}
+    </div>
+  );
+}
+export function Rules({ rules, els, owner, update, copyRule }) {
+  const choices = [
+    ...els.filter(numeric).map((t) => ({
+      key: t.id,
+      type: t.type,
+      label: types[t.type][0] + " ・ " + (t.name || t.id),
+      ref: t.id,
+      value: t.value,
+    })),
+    ...(owner.parameters || []).map((p) => ({
+      key: ":" + p.id,
+      type: "parameter",
+      label: "固有 ・ " + p.name,
+      ref: { card: owner.id, parameter: p.id },
+      value: p.value,
+    })),
+  ];
+  const effects = [
+    ...choices,
+    ...els
+      .filter((t) => actions[t.type] && !numeric(t))
+      .map((t) => ({
+        key: t.id,
+        type: t.type,
+        label:
+          types[t.type][0] +
+          " ・ " +
+          (t.name || t.id) +
+          (owner.id === t.id ? "（自身）" : ""),
+        ref: t.id,
+      })),
+  ];
   const set = (fn) => {
     const copy = structuredClone(rules);
     fn(copy);
@@ -395,7 +563,14 @@ export function Rules({ rules, targets, update, copyRule, options }) {
   };
   function group(i, key) {
     const cond = key === "conditions",
-      rows = rules[i][key];
+      rows = rules[i][key],
+      targets = cond ? choices : effects;
+    const ops = (target) =>
+      cond
+        ? comparison
+        : actions[targets.find((t) => t.key === sourceKey(target))?.type] || [];
+    const make = (target, op = ops(target)[0], value = 1) =>
+      cond || arithmetic(op) ? { target, op, value } : { target, op };
     return (
       <section>
         <div className="line">
@@ -403,101 +578,55 @@ export function Rules({ rules, targets, update, copyRule, options }) {
           <Tool
             title={cond ? "条件を追加" : "効果を追加"}
             icon={Plus}
-            disabled={!targets.length || rows.length >= 20}
+            disabled={(!cond && !targets.length) || rows.length >= 20}
             onClick={() =>
-              set((d) =>
-                d[i][key].push({
-                  target: targets[0].id,
-                  op: cond ? ">=" : "+",
-                  value: 1,
-                }),
-              )
+              set((d) => d[i][key].push(make(targets[0]?.ref ?? 0)))
             }
           />
         </div>
         {!rows.length && <small>{cond ? "常に実行" : "効果なし"}</small>}
         {rows.map((a, j) => {
-          const edit = (patch) =>
-            set((d) => Object.assign(d[i][key][j], patch));
+          const replace = (item) => set((d) => (d[i][key][j] = item));
           return (
-            <div
-              className={
-                "row" + (typeof a.value === "object" ? " byParam" : "")
-              }
-              key={j}
-            >
-              <select
-                aria-label="対象"
+            <div className="logicRow" key={j}>
+              <ValueField
+                left
+                title={cond ? "左辺" : "対象"}
                 value={a.target}
-                onChange={(ev) => edit({ target: ev.target.value })}
-              >
-                {targets.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name || t.id}
-                  </option>
-                ))}
-              </select>
+                choices={targets}
+                allowNumber={cond}
+                change={(t) =>
+                  replace(
+                    make(t, ops(t).includes(a.op) ? a.op : ops(t)[0], a.value),
+                  )
+                }
+              />
               <select
                 aria-label="演算"
                 value={a.op}
-                onChange={(ev) => edit({ op: ev.target.value })}
+                onChange={(ev) =>
+                  replace(make(a.target, ev.target.value, a.value))
+                }
               >
-                {(cond
-                  ? [">=", ">", "=", "!=", "<", "<="]
-                  : ["+", "-", "="]
-                ).map((o) => (
-                  <option value={o} key={o}>
-                    {{ ">=": "≥", "<=": "≤", "!=": "≠" }[o] || o}
+                {ops(a.target).map((op) => (
+                  <option key={op} value={op}>
+                    {cond ? compareText[op] || op : labels[op]}
                   </option>
                 ))}
               </select>
-              <div className="operand">
-                {typeof a.value === "number" && (
-                  <Num
-                    aria-label="数値"
-                    value={a.value}
-                    onChange={(value) => edit({ value })}
-                  />
-                )}
-                {options.length > 0 && (
-                  <select
-                    aria-label="数値またはパラメータ"
-                    title="数値またはパラメータ"
-                    className={typeof a.value === "number" ? "chooseRef" : ""}
-                    value={
-                      typeof a.value === "number"
-                        ? ""
-                        : a.value.card + ":" + a.value.parameter
-                    }
-                    onChange={(ev) => {
-                      const selected = options.find(
-                        (o) => o.key === ev.target.value,
-                      );
-                      edit({
-                        value: selected
-                          ? selected.ref
-                          : (options.find(
-                              (o) =>
-                                o.ref.card === a.value.card &&
-                                o.ref.parameter === a.value.parameter,
-                            )?.value ?? 0),
-                      });
-                    }}
-                  >
-                    <option value="">数値</option>
-                    {options.map((o) => (
-                      <option key={o.key} value={o.key}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </div>
               <Tool
                 title="行を削除"
                 icon={X}
                 onClick={() => set((d) => d[i][key].splice(j, 1))}
               />
+              {(cond || arithmetic(a.op)) && (
+                <ValueField
+                  title="右辺"
+                  value={a.value}
+                  choices={choices}
+                  change={(value) => replace({ ...a, value })}
+                />
+              )}
             </div>
           );
         })}
@@ -506,9 +635,6 @@ export function Rules({ rules, targets, update, copyRule, options }) {
   }
   return (
     <>
-      {!targets.length && (
-        <p>カウンターかダイスを置くと条件や効果を設定できます。</p>
-      )}
       {rules.map((r, i) => (
         <article key={i}>
           <div className="line">

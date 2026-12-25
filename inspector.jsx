@@ -13,7 +13,57 @@ import {
 } from "lucide-react";
 import { types, icons, colors, Tool, Num, Rules } from "./parts";
 import { dimensions, face, members } from "./board";
-import { numeric, minimum, sidesList, clamp } from "./engine";
+import { minimum, sidesList } from "./engine";
+const iconNames =
+  "剣 双剣 雷 ハート 炎 盾 循環 星 ダイス なし 王冠 宝石 コイン 鍵 錠 旗 的 トロフィー ドクロ ゴースト 虫 葉 月 太陽 雪 水滴 山 錨 方位磁針 時計".split(
+    " ",
+  );
+const iconKeys = Object.keys(icons);
+let recent = [];
+try {
+  recent = JSON.parse(localStorage.getItem("lab-icons") || "[]")
+    .filter((k) => iconKeys.includes(k))
+    .slice(0, 8);
+} catch {}
+function IconPicker({ value, choose }) {
+  const [more, expand] = React.useState(false);
+  const render = (keys) => (
+    <div className="iconGrid">
+      {keys.map((k) => (
+        <Tool
+          key={k}
+          icon={icons[k]}
+          title={iconNames[iconKeys.indexOf(k)]}
+          className={value === k ? "active" : ""}
+          onClick={() => {
+            recent = [k, ...recent.filter((t) => t !== k)].slice(0, 8);
+            try {
+              localStorage.setItem("lab-icons", JSON.stringify(recent));
+            } catch {}
+            choose(k);
+          }}
+        />
+      ))}
+    </div>
+  );
+  return (
+    <div className="picker">
+      {more ? (
+        <>
+          <small>最近使ったアイコン</small>
+          {recent.length ? render(recent) : <p>まだありません</p>}
+          <small>すべてのアイコン</small>
+          {render(iconKeys)}
+        </>
+      ) : (
+        render(iconKeys.slice(0, 10))
+      )}
+      <button className="moreIcons" onClick={() => expand(!more)}>
+        {more ? "閉じる" : "もっと選ぶ"}
+      </button>
+    </div>
+  );
+}
 export function Palette({ items, edit }) {
   const same = (k) =>
     items.every((e) => face(e)[k] === face(items[0])[k])
@@ -33,17 +83,7 @@ export function Palette({ items, edit }) {
         ))}
       </div>
       <label>アイコン</label>
-      <div className="flex symbols">
-        {Object.entries(icons).map(([icon, I]) => (
-          <Tool
-            key={icon}
-            title={icon}
-            icon={I}
-            className={same("icon") === icon ? "active" : ""}
-            onClick={() => edit({ icon })}
-          />
-        ))}
-      </div>
+      <IconPicker value={same("icon")} choose={(icon) => edit({ icon })} />
     </>
   );
 }
@@ -56,7 +96,7 @@ function DiceSettings({ e, patch }) {
       sides,
       count,
       max: sides * count,
-      value: clamp(e.value, count, sides * count),
+      value: count,
     });
   }
   return (
@@ -158,18 +198,6 @@ function Parameters({ e, patch, dropParameter }) {
     bl: "左下",
     br: "右下",
   };
-  const rename = {
-    sword: "剣",
-    swords: "双剣",
-    star: "星",
-    bolt: "雷",
-    heart: "ハート",
-    flame: "炎",
-    shield: "盾",
-    cycle: "循環",
-    dice: "ダイス",
-    none: "なし",
-  };
   return (
     <>
       <h3>
@@ -231,20 +259,10 @@ function Parameters({ e, patch, dropParameter }) {
                   />
                 </div>
                 {opened === p.id && (
-                  <div className="symbols flex">
-                    {Object.entries(icons).map(([name, I]) => (
-                      <Tool
-                        key={name}
-                        icon={I}
-                        title={rename[name]}
-                        className={p.icon === name ? "active" : ""}
-                        onClick={() => {
-                          change({ icon: name });
-                          expand(null);
-                        }}
-                      />
-                    ))}
-                  </div>
+                  <IconPicker
+                    value={p.icon}
+                    choose={(icon) => change({ icon })}
+                  />
                 )}
                 <label>
                   カード上の表示
@@ -276,6 +294,34 @@ function Parameters({ e, patch, dropParameter }) {
   );
 }
 function DeckList({ cards, select, deckTools }) {
+  const [menu, popup] = React.useState(null);
+  React.useEffect(() => {
+    if (!menu) return;
+    const close = (ev) => {
+      if (
+        ev.key === "Escape" ||
+        (ev.type === "pointerdown" && !ev.target.closest(".deckPopup"))
+      )
+        popup(null);
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [menu]);
+  function perform(copy) {
+    const next = copy ? deckTools.copy(chosen) : deckTools.remove(chosen);
+    popup(null);
+    pick(next);
+    requestAnimationFrame(() =>
+      Array.from(list.current?.children || [])
+        .find((el) => el.dataset.card === next)
+        ?.focus(),
+    );
+  }
+
   const [chosen, pick] = React.useState(null),
     [gap, mark] = React.useState(null);
   const gesture = React.useRef(null);
@@ -287,13 +333,7 @@ function DeckList({ cards, select, deckTools }) {
     ev.preventDefault();
     ev.stopPropagation();
     if (ev.repeat) return;
-    const next = clone ? deckTools.copy(chosen) : deckTools.remove(chosen);
-    pick(next);
-    requestAnimationFrame(() =>
-      Array.from(list.current?.children || [])
-        .find((el) => el.dataset.card === next)
-        ?.focus(),
-    );
+    perform(clone);
   }
   function move(ev, done) {
     const g = gesture.current;
@@ -325,52 +365,75 @@ function DeckList({ cards, select, deckTools }) {
     }
   }
   return (
-    <div
-      className="deckList"
-      ref={list}
-      onKeyDown={keyboard}
-      onPointerMove={(ev) => move(ev, false)}
-      onPointerUp={(ev) => move(ev, true)}
-      onPointerCancel={() => {
-        gesture.current = null;
-        mark(null);
-        deckTools.cancel();
-      }}
-    >
-      {cards.map((c, i) => {
-        const I = icons[c.icon];
-        return (
-          <button
-            key={c.id}
-            data-card={c.id}
-            className={
-              c.color +
-              (gap === c.id
-                ? " gapBefore"
-                : gap === "end" && i === cards.length - 1
-                  ? " gapAfter"
-                  : "")
-            }
-            aria-pressed={chosen === c.id}
-            onPointerDown={(ev) => {
-              if (ev.button !== 0) return;
-              ev.currentTarget.setPointerCapture(ev.pointerId);
-              pick(c.id);
-              gesture.current = { id: c.id, x: ev.clientX, y: ev.clientY };
-            }}
-            onFocus={() => pick(c.id)}
-            onDoubleClick={() => select([c.id])}
-            onKeyDown={(ev) => {
-              if (ev.key === "Enter") select([c.id]);
-            }}
-          >
-            <I />
-            <span>{c.name || "無題"}</span>
-            <GripVertical />
-          </button>
-        );
-      })}
-    </div>
+    <>
+      <div className="line">
+        <label>カードリスト</label>
+        <small>上がデッキトップ</small>
+      </div>
+      <div
+        className="deckList"
+        ref={list}
+        onKeyDown={keyboard}
+        onPointerMove={(ev) => move(ev, false)}
+        onPointerUp={(ev) => move(ev, true)}
+        onPointerCancel={() => {
+          gesture.current = null;
+          mark(null);
+          deckTools.cancel();
+        }}
+      >
+        {cards.map((c, i) => {
+          const I = icons[c.icon];
+          return (
+            <button
+              key={c.id}
+              data-card={c.id}
+              onContextMenu={(ev) => {
+                ev.preventDefault();
+                pick(c.id);
+                popup({ x: ev.clientX, y: ev.clientY });
+              }}
+              className={
+                c.color +
+                (gap === c.id
+                  ? " gapBefore"
+                  : gap === "end" && i === cards.length - 1
+                    ? " gapAfter"
+                    : "")
+              }
+              aria-pressed={chosen === c.id}
+              onPointerDown={(ev) => {
+                if (ev.button !== 0) return;
+                ev.currentTarget.setPointerCapture(ev.pointerId);
+                pick(c.id);
+                gesture.current = { id: c.id, x: ev.clientX, y: ev.clientY };
+              }}
+              onFocus={() => pick(c.id)}
+              onDoubleClick={() => select([c.id])}
+              onKeyDown={(ev) => {
+                if (ev.key === "Enter") select([c.id]);
+              }}
+            >
+              <I />
+              <span>{c.name || "無題"}</span>
+              <GripVertical />
+            </button>
+          );
+        })}
+      </div>
+      {menu && (
+        <div
+          className="popup deckPopup"
+          style={{
+            left: Math.min(menu.x, innerWidth - 170),
+            top: Math.min(menu.y, innerHeight - 108),
+          }}
+        >
+          <button onClick={() => perform(true)}>複製</button>
+          <button onClick={() => perform(false)}>削除</button>
+        </div>
+      )}
+    </>
   );
 }
 export function Inspector({
@@ -500,7 +563,7 @@ export function Inspector({
                   カードをここにドラッグして追加。クリックでドロー、ダブルクリックで回収、振ってシャッフル。
                 </p>
                 <DeckList
-                  cards={members(els, e)}
+                  cards={members(els, e).reverse()}
                   select={select}
                   deckTools={deckTools}
                 />
@@ -554,6 +617,16 @@ export function Inspector({
                 </select>
               </>
             )}
+            {items.every((t) => t.type === "text") && (
+              <label className="checkBg">
+                <input
+                  type="checkbox"
+                  checked={!!e.background}
+                  onChange={(ev) => patch({ background: ev.target.checked })}
+                />
+                テキストの背景
+              </label>
+            )}
             <Palette items={items} edit={edit} />
             <div className="flex">
               {["w", "h"].map((k, i) => (
@@ -592,22 +665,9 @@ export function Inspector({
               </h3>
               <div className="pad">
                 <Rules
-                  options={[e, ...els.filter((a) => a !== e)].flatMap((card) =>
-                    (card.parameters || []).map((p) => ({
-                      key: card.id + ":" + p.id,
-                      ref: { card: card.id, parameter: p.id },
-                      value: p.value,
-                      label:
-                        (card === e ? "このカード" : card.name) +
-                        " / " +
-                        p.name +
-                        " (" +
-                        p.value +
-                        ")",
-                    })),
-                  )}
+                  owner={e}
+                  els={els}
                   rules={e.rules}
-                  targets={els.filter(numeric)}
                   update={patch}
                   copyRule={copyRule}
                 />

@@ -1,4 +1,4 @@
-import { clamp } from "./engine.js";
+export const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 export const sizes = {
   card: [204, 254],
   counter: [204, 116],
@@ -117,7 +117,11 @@ export function attach(els, ids, x, y, explicit) {
     ) ||
     els.findLast((e) => zone(e) && !ids.includes(e.id) && inside(x, y, e));
   const cards = els.filter(
-    (e) => e.type === "card" && ids.includes(e.id) && !ids.includes(e.zone),
+    (e) =>
+      !e.locked &&
+      e.type === "card" &&
+      ids.includes(e.id) &&
+      !ids.includes(e.zone),
   );
   const insertion =
     z?.type === "hand" && !explicit ? handInsertion(els, z, ids, x, y) : null;
@@ -189,7 +193,7 @@ export function deckAction(els, z, action) {
 export function align(els, ids, mode) {
   const items = ids
     .map((id) => els.find((e) => e.id === id))
-    .filter((e) => e && !ids.includes(e.zone));
+    .filter((e) => e && !e.locked && !ids.includes(e.zone));
   if (items.length < 2) return;
   const centers = items.map((e) => [
     e.x + extent(e)[0] / 2,
@@ -254,11 +258,20 @@ export function duplicateGroup(els, ids, names, uid) {
     for (const r of e.rules)
       for (const a of [...r.conditions, ...r.effects]) {
         a.target = map.get(a.target) || a.target;
-        if (a.value.card && map.has(a.value.card))
+        if (a.target.card && map.has(a.target.card))
+          a.target.card = map.get(a.target.card);
+        if (a.value?.shared && map.has(a.value.shared))
+          a.value.shared = map.get(a.value.shared);
+        if (a.value?.card && map.has(a.value.card))
           a.value.card = map.get(a.value.card);
       }
     if (e.zone && e.zone === original.zone) {
-      els.splice(els.indexOf(original) + 1, 0, e);
+      els.splice(
+        els.indexOf(original) +
+          (els.find((a) => a.id === e.zone)?.type === "deck" ? 0 : 1),
+        0,
+        e,
+      );
       continue;
     }
     els.push(place(e, e.x + 32, e.y + 32));
@@ -284,6 +297,7 @@ export function tidy(els, z, colors, icons) {
       priority(icons, a.icon) - priority(icons, b.icon) ||
       a.name.localeCompare(b.name, "ja", { numeric: true }),
   );
+  if (z.type === "deck") cards.reverse();
   let i = 0;
   els.forEach((e, j) => {
     if (e.zone === z.id) els[j] = cards[i++];

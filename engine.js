@@ -1,7 +1,8 @@
 import Ajv from "ajv";
 import schema from "./mechanics.schema.json" with { type: "json" };
 const validate = new Ajv().compile(schema);
-export const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+import { clamp, deckAction, extent, place, members, layout } from "./board.js";
+export { clamp };
 export const numeric = (e) => ["counter", "die"].includes(e.type);
 export const sidesList = schema.definitions.element.properties.sides.enum;
 export const minimum = (e) =>
@@ -36,32 +37,102 @@ export function roll(e, random = Math.random) {
     detail: e.count + "d" + e.sides + " ・ " + dice.join(" + ") + " = " + value,
   };
 }
-export function operand(elements, value) {
-  if (typeof value === "number") return value;
-  const p = elements
-    .find((e) => e.id === value.card)
-    ?.parameters?.find((p) => p.id === value.parameter);
-  if (!p)
-    throw Error(
-      "パラメータがありません: " + value.card + " / " + value.parameter,
-    );
-  return p.value;
+export const actions = {
+  counter: ["+", "-", "=", "max"],
+  parameter: ["+", "-", "="],
+  die: ["roll", "="],
+  deck: ["draw", "shuffle"],
+  card: ["up", "down", "flip", "tap", "untap"],
+  token: ["tap", "untap"],
+};
+actions.hand = actions.mat = actions.card;
+export const labels = {
+  "+": "加算",
+  "-": "減算",
+  "=": "代入",
+  max: "最大値にする",
+  roll: "振る",
+  draw: "ドロー",
+  shuffle: "シャッフル",
+  up: "表にする",
+  down: "裏にする",
+  flip: "ひっくり返す",
+  tap: "タップ",
+  untap: "アンタップ",
+};
+export const arithmetic = (op) => ["+", "-", "="].includes(op);
+function resolve(elements, owner, ref) {
+  if (typeof ref === "string") return elements.find((t) => t.id === ref);
+  if (ref?.shared)
+    return elements.find((t) => t.id === ref.shared && numeric(t));
+  if (ref?.card === owner.id)
+    return owner.parameters?.find((p) => p.id === ref.parameter);
 }
-// Removing a card or a parameter must leave other rules usable.
-export function freezeReferences(elements, card, parameter) {
+function valueOf(elements, owner, ref) {
+  if (typeof ref === "number") return ref;
+  const t = resolve(elements, owner, ref);
+  if (!t || (t.type && !numeric(t)))
+    throw Error(owner.name + " の数値参照が無効です");
+  return t.value;
+}
+export function freezeReferences(elements, id, parameter) {
+  const match = (ref) =>
+    parameter
+      ? ref?.card === id && ref.parameter === parameter
+      : ref?.shared === id;
   for (const e of elements)
-    for (const r of e.rules)
+    for (const r of e.rules) {
       for (const a of [...r.conditions, ...r.effects]) {
-        if (
-          a.value.card === card &&
-          (!parameter || a.value.parameter === parameter)
-        )
-          a.value = operand(elements, a.value);
+        if (match(a.value)) a.value = valueOf(elements, e, a.value);
+        if (match(a.target) && r.conditions.includes(a))
+          a.target = valueOf(elements, e, a.target);
       }
+      if (parameter) r.effects = r.effects.filter((a) => !match(a.target));
+      else r.effects = r.effects.filter((a) => a.target !== id);
+    }
 }
-export function parse(text) {
+function migrate(data, warn) {
+  data.version = 4;
+  if (!Array.isArray(data.elements)) return;
+  let literals = 0,
+    removed = 0;
+  for (const e of data.elements) {
+    for (const r of e.rules || []) {
+      for (const a of [...r.conditions, ...r.effects]) {
+        if (a.value?.card && a.value.card !== e.id) {
+          const ref = data.elements
+            .find((t) => t.id === a.value.card)
+            ?.parameters?.find((p) => p.id === a.value.parameter);
+          if (ref) {
+            a.value = ref.value;
+            literals++;
+          }
+        }
+      }
+      r.effects = r.effects.filter((a) => {
+        if (
+          ["+", "-"].includes(a.op) &&
+          data.elements.some((t) => t.id === a.target && t.type === "die")
+        ) {
+          removed++;
+          return false;
+        }
+        return true;
+      });
+    }
+  }
+  if (literals || removed)
+    warn(
+      "旧形式の変換 ・ 他カードの参照 " +
+        literals +
+        " 件を固定値に変更、ダイスへの加減算 " +
+        removed +
+        " 件を解除しました。",
+    );
+}
+export function parse(text, warn = () => {}) {
   const data = JSON.parse(text);
-  if ([1, 2].includes(data?.version)) data.version = 3;
+  if ([1, 2, 3].includes(data?.version)) migrate(data, warn);
   if (!validate(data)) {
     const err = validate.errors[0];
     throw Error(
@@ -72,8 +143,7 @@ export function parse(text) {
         (err.params.allowedValues || err.params.additionalProperty || ""),
     );
   }
-  const ids = new Set(),
-    targets = new Set();
+  const ids = new Set();
   for (const e of data.elements) {
     if (ids.has(e.id)) throw Error("ID の重複: " + e.id);
     ids.add(e.id);
@@ -87,7 +157,6 @@ export function parse(text) {
         throw Error(e.id + " のパラメータ ID または表示位置が無効です");
     }
     if (numeric(e)) {
-      targets.add(e.id);
       if (
         e.type === "die" &&
         e.mode === "dice" &&
@@ -99,12 +168,18 @@ export function parse(text) {
     }
   }
   for (const e of data.elements)
-    for (const r of e.rules)
-      for (const a of [...r.conditions, ...r.effects]) {
-        operand(data.elements, a.value);
-        if (!targets.has(a.target))
-          throw Error(e.id + " の参照先が無効です: " + a.target);
+    for (const rule of e.rules) {
+      for (const c of rule.conditions) {
+        valueOf(data.elements, e, c.target);
+        valueOf(data.elements, e, c.value);
       }
+      for (const a of rule.effects) {
+        const t = resolve(data.elements, e, a.target);
+        if (!t || !actions[t.type ?? "parameter"]?.includes(a.op))
+          throw Error(e.name + " の効果の対象または操作が無効です");
+        if (arithmetic(a.op)) valueOf(data.elements, e, a.value);
+      }
+    }
   const byId = new Map(data.elements.map((e) => [e.id, e.type]));
   for (const e of data.elements) {
     if (
@@ -127,46 +202,78 @@ const compare = {
   "<=": (a, b) => a <= b,
 };
 export function play(data, id, delta) {
-  let rolled;
   const next = structuredClone(data),
-    log = [];
-  const get = (i) => next.elements.find((e) => e.id === i);
-  const e = get(id);
+    els = next.elements,
+    log = [],
+    events = [];
+  const e = els.find((t) => t.id === id),
+    read = (ref) => valueOf(els, e, ref);
   function apply({ target, op, value }) {
-    value = operand(next.elements, value);
-    const t = get(target),
-      old = t.value;
-    t.value = clamp(
-      op === "=" ? value : old + (op === "+" ? value : -value),
-      minimum(t),
-      t.max,
-    );
-    if (old !== t.value) log.push(t.name + "  " + old + " → " + t.value);
+    const t = resolve(els, e, target);
+    if (!t || !actions[t.type ?? "parameter"]?.includes(op))
+      throw Error("無効な操作です");
+    if (op === "roll") {
+      const rolled = roll(t);
+      t.value = rolled.value;
+      events.push({ type: "roll", id: t.id, rolled });
+      log.push(t.name + " " + rolled.detail);
+    } else if (t.type === "deck") {
+      const card = deckAction(els, t, op);
+      if (card || op === "shuffle")
+        events.push({ act: op, id: t.id, x: t.x, y: t.y, card: card?.id });
+      log.push(
+        t.name + " " + (op === "draw" ? (card?.name ?? "空です") : labels[op]),
+      );
+    } else if (arithmetic(op) || op === "max") {
+      if (t.type === "die") events.push({ type: "assign", id: t.id });
+      const before = t.value;
+      const n = op === "max" ? t.max : read(value);
+      t.value = clamp(
+        op === "+" ? before + n : op === "-" ? before - n : n,
+        t.type ? minimum(t) : -99999,
+        t.max ?? 99999,
+      );
+      if (before !== t.value)
+        log.push(t.name + "  " + before + " → " + t.value);
+    } else {
+      const group = ["mat", "hand"].includes(t.type) ? members(els, t) : [t];
+      for (const piece of group) {
+        if (op === "flip") piece.flipped = !piece.flipped;
+        else if (op === "up" || op === "down") piece.flipped = op === "down";
+        else {
+          const [w, h] = extent(piece);
+          piece.angle = op === "tap" ? ((piece.angle || 0) + 90) % 360 : 0;
+          const [nw, nh] = extent(piece);
+          place(piece, piece.x + (w - nw) / 2, piece.y + (h - nh) / 2);
+        }
+      }
+      log.push(t.name + " " + labels[op]);
+    }
   }
   if (delta !== undefined) apply({ target: id, op: "+", value: delta });
   else {
-    if (e.type === "die") {
-      rolled = roll(e);
-      const { value, detail } = rolled;
-      e.value = value;
-      log.push(detail);
-    }
+    if (e.type === "die") apply({ target: id, op: "roll" });
     for (const rule of e.rules) {
       const failed = rule.conditions.find(
-        (a) =>
-          !compare[a.op](get(a.target).value, operand(next.elements, a.value)),
+        (a) => !compare[a.op](read(a.target), read(a.value)),
       );
       if (!failed) rule.effects.forEach(apply);
       else if (!log.length)
         log.push(
           "条件未達  " +
-            get(failed.target).name +
+            (resolve(els, e, failed.target)?.name ?? failed.target) +
             " " +
             failed.op +
             " " +
-            operand(next.elements, failed.value),
+            read(failed.value),
         );
     }
   }
-  return { next, log, rolled };
+  layout(els);
+  return {
+    next,
+    log,
+    events,
+    rolled: events.find((a) => a.type === "roll" && a.id === id)?.rolled,
+  };
 }

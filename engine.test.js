@@ -90,18 +90,24 @@ test("validate physical dice and resolve total before applying conditions", () =
   assert.throws(load);
 });
 import { freezeReferences } from "./engine.js";
-test("parameters work in both conditions and effects, including references from other cards", () => {
+test("local parameters are private and legacy external references become constants", () => {
   const d = structuredClone(sample);
   const c = d.elements[3];
   c.parameters[0].value = 6;
   assert.equal(play(d, c.id).next.elements[1].value, 20);
   c.parameters[0].value = 2;
   c.rules[0].effects[1].value = { card: "heavy", parameter: "damage" };
-  const r = play(d, c.id);
+  assert.throws(() => parse(JSON.stringify(d)));
+  d.version = 3;
+  let warning;
+  const migrated = parse(JSON.stringify(d), (w) => (warning = w));
+  assert.match(warning, /固定値/);
+  const r = play(migrated, c.id);
   assert.equal(r.next.elements[0].value, 3);
   assert.equal(r.next.elements[1].value, 10);
-  freezeReferences(d.elements, "heavy", "damage");
-  assert.equal(c.rules[0].effects[1].value, 10);
+  assert.equal(migrated.elements[3].rules[0].effects[1].value, 10);
+  freezeReferences(migrated.elements, "hit", "ap");
+  assert.equal(migrated.elements[3].rules[0].conditions[0].value, 2);
 });
 test("reject invalid parameter references and duplicate corners", () => {
   const d = structuredClone(sample);
@@ -121,4 +127,82 @@ test("percentile roll exposes separate tens and ones", () => {
   );
   assert.deepEqual(result.faces, ["00", 0]);
   assert.equal(result.value, 100);
+});
+function table(effects, conditions = []) {
+  const d = structuredClone(sample);
+  for (const type of ["die", "hand", "deck", "mat", "token"])
+    d.elements.push({
+      ...d.elements[0],
+      type,
+      id: type,
+      value: 1,
+      max: 6,
+      ...(type === "deck" ? { hand: "hand" } : {}),
+    });
+  d.elements[3].rules = [{ conditions, effects }];
+  return d;
+}
+test("shared operands, local writes and ordered roll/max effects", () => {
+  const local = { card: "hit", parameter: "damage" };
+  const d = table(
+    [
+      { target: "die", op: "roll" },
+      { target: local, op: "=", value: { shared: "die" } },
+      { target: "hp", op: "=", value: { shared: "ap" } },
+      { target: "ap", op: "max" },
+    ],
+    [
+      { target: local, op: "<", value: { shared: "ap" } },
+      { target: 1, op: "=", value: { shared: "die" } },
+    ],
+  );
+  d.elements[0].value = 4;
+  const {
+    next: { elements: e },
+    events,
+  } = play(parse(JSON.stringify(d)), "hit");
+  assert.equal(events[0].type, "roll");
+  assert.equal(e[3].parameters[1].value, e[8].value);
+  assert.equal(e[1].value, 4);
+  assert.equal(e[0].value, e[0].max);
+});
+test("dice block increments and decrements, including during migration", () => {
+  for (const op of ["+", "-"]) {
+    const d = table([{ target: "die", op, value: 1 }]);
+    assert.throws(() => parse(JSON.stringify(d)));
+    d.version = 3;
+    assert.deepEqual(parse(JSON.stringify(d)).elements[3].rules[0].effects, []);
+  }
+});
+test("draw and shuffle, zone-wide actions, card and token rotation", () => {
+  const d = table(
+    [
+      ["deck", "shuffle"],
+      ["deck", "draw"],
+      ["hand", "down"],
+      ["hand", "tap"],
+      ["mat", "flip"],
+      ["mat", "tap"],
+      ["heavy", "up"],
+      ["heavy", "untap"],
+      ["token", "tap"],
+    ].map(([target, op]) => ({ target, op })),
+  );
+  Object.assign(d.elements[4], { zone: "deck", owner: "deck" });
+  Object.assign(d.elements[5], { zone: "mat", slot: 0 });
+  const {
+    next: { elements: e },
+    events,
+  } = play(parse(JSON.stringify(d)), "hit");
+  assert.deepEqual(
+    events.map((t) => t.act),
+    ["shuffle", "draw"],
+  );
+  const byId = Object.fromEntries(e.map((t) => [t.id, t]));
+  assert.equal(byId.double.zone, "hand");
+  assert.equal(byId.double.flipped, true);
+  assert.equal(byId.double.angle, 90);
+  assert.equal(byId.heavy.flipped, false);
+  assert.equal(byId.heavy.angle, 0);
+  assert.equal(byId.token.angle, 90);
 });
