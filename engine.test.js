@@ -31,3 +31,21 @@ test("reject invalid data", () => {
     assert.throws(() => parse(JSON.stringify(d)));
   }
 });
+test("a new button can increment a counter after a JSON round trip", () => {
+  const counter = { ...sample.elements[0], value: 0 };
+  const button = {
+    ...sample.elements.at(-1),
+    rules: [
+      { conditions: [], effects: [{ target: counter.id, op: "+", value: 1 }] },
+    ],
+  };
+  const doc = parse(JSON.stringify({ ...sample, elements: [counter, button] }));
+  assert.equal(play(doc, button.id).next.elements[0].value, 1);
+  assert.equal(play(doc, counter.id, -1).next.elements[0].value, 0);
+});
+test("a third attack applies bonus damage independently of the main hit", () => {
+  let doc = sample;
+  for (let i = 0; i < 3; i++) doc = play(doc, "hit").next;
+  assert.equal(doc.elements[1].value, 7);
+  assert.equal(doc.elements[2].value, 0);
+});
