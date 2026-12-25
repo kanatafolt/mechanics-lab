@@ -8,7 +8,7 @@
   ],
   "properties": {
     "version": {
-      "const": 3
+      "const": 4
     },
     "id": {
       "type": "string",
@@ -101,7 +101,27 @@
             "cycle",
             "star",
             "none",
-            "dice"
+            "dice",
+            "crown",
+            "gem",
+            "coins",
+            "key",
+            "lock",
+            "flag",
+            "target",
+            "trophy",
+            "skull",
+            "ghost",
+            "bug",
+            "leaf",
+            "moon",
+            "sun",
+            "snow",
+            "drop",
+            "mountain",
+            "anchor",
+            "compass",
+            "clock"
           ]
         },
         "value": {
@@ -201,7 +221,27 @@
                 "cycle",
                 "star",
                 "none",
-                "dice"
+                "dice",
+                "crown",
+                "gem",
+                "coins",
+                "key",
+                "lock",
+                "flag",
+                "target",
+                "trophy",
+                "skull",
+                "ghost",
+                "bug",
+                "leaf",
+                "moon",
+                "sun",
+                "snow",
+                "drop",
+                "mountain",
+                "anchor",
+                "compass",
+                "clock"
               ]
             }
           },
@@ -240,6 +280,12 @@
           "items": {
             "$ref": "#/definitions/parameter"
           }
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "background": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false,
@@ -325,8 +371,35 @@
       ],
       "properties": {
         "target": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "card": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                },
+                "parameter": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                }
+              },
+              "required": [
+                "card",
+                "parameter"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "integer",
+              "minimum": -99999,
+              "maximum": 99999
+            }
+          ]
         },
         "op": {
           "enum": [
@@ -345,29 +418,82 @@
       "additionalProperties": false
     },
     "effect": {
-      "type": "object",
-      "required": [
-        "target",
-        "op",
-        "value"
-      ],
-      "properties": {
-        "target": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "target",
+            "op",
+            "value"
+          ],
+          "properties": {
+            "target": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "card": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                    },
+                    "parameter": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                    }
+                  },
+                  "required": [
+                    "card",
+                    "parameter"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "op": {
+              "enum": [
+                "+",
+                "-",
+                "="
+              ]
+            },
+            "value": {
+              "$ref": "#/definitions/operand"
+            }
+          },
+          "additionalProperties": false
         },
-        "op": {
-          "enum": [
-            "+",
-            "-",
-            "="
+        {
+          "type": "object",
+          "properties": {
+            "target": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            },
+            "op": {
+              "enum": [
+                "roll",
+                "max",
+                "draw",
+                "shuffle",
+                "up",
+                "down",
+                "flip",
+                "tap",
+                "untap"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "target",
+            "op"
           ]
-        },
-        "value": {
-          "$ref": "#/definitions/operand"
         }
-      },
-      "additionalProperties": false
+      ]
     },
     "parameter": {
       "type": "object",
@@ -396,7 +522,27 @@
             "cycle",
             "star",
             "none",
-            "dice"
+            "dice",
+            "crown",
+            "gem",
+            "coins",
+            "key",
+            "lock",
+            "flag",
+            "target",
+            "trophy",
+            "skull",
+            "ghost",
+            "bug",
+            "leaf",
+            "moon",
+            "sun",
+            "snow",
+            "drop",
+            "mountain",
+            "anchor",
+            "compass",
+            "clock"
           ]
         },
         "corner": {
@@ -442,6 +588,19 @@
             "parameter"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "shared"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "shared": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          }
         }
       ]
     }
