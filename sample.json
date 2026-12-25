@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "id": "combo",
   "name": "コンボバトル",
   "elements": [
@@ -52,14 +52,17 @@
       "icon": "sword",
       "value": 0,
       "max": 10,
-      "text": "敵に 3 ダメージ",
+      "text": "敵にダメージ",
       "rules": [
         {
           "conditions": [
             {
               "target": "ap",
               "op": ">=",
-              "value": 1
+              "value": {
+                "card": "hit",
+                "parameter": "ap"
+              }
             },
             {
               "target": "hp",
@@ -71,12 +74,18 @@
             {
               "target": "ap",
               "op": "-",
-              "value": 1
+              "value": {
+                "card": "hit",
+                "parameter": "ap"
+              }
             },
             {
               "target": "hp",
               "op": "-",
-              "value": 3
+              "value": {
+                "card": "hit",
+                "parameter": "damage"
+              }
             },
             {
               "target": "combo",
@@ -105,6 +114,22 @@
               "value": 0
             }
           ]
+        }
+      ],
+      "parameters": [
+        {
+          "id": "ap",
+          "name": "消費 AP",
+          "icon": "bolt",
+          "value": 1,
+          "corner": "tl"
+        },
+        {
+          "id": "damage",
+          "name": "ダメージ",
+          "icon": "sword",
+          "value": 3,
+          "corner": "br"
         }
       ]
     },
@@ -118,14 +143,17 @@
       "icon": "swords",
       "value": 0,
       "max": 10,
-      "text": "敵に 7 ダメージ",
+      "text": "敵にダメージ",
       "rules": [
         {
           "conditions": [
             {
               "target": "ap",
               "op": ">=",
-              "value": 2
+              "value": {
+                "card": "double",
+                "parameter": "ap"
+              }
             },
             {
               "target": "hp",
@@ -137,12 +165,18 @@
             {
               "target": "ap",
               "op": "-",
-              "value": 2
+              "value": {
+                "card": "double",
+                "parameter": "ap"
+              }
             },
             {
               "target": "hp",
               "op": "-",
-              "value": 7
+              "value": {
+                "card": "double",
+                "parameter": "damage"
+              }
             },
             {
               "target": "combo",
@@ -172,6 +206,22 @@
             }
           ]
         }
+      ],
+      "parameters": [
+        {
+          "id": "ap",
+          "name": "消費 AP",
+          "icon": "bolt",
+          "value": 2,
+          "corner": "tl"
+        },
+        {
+          "id": "damage",
+          "name": "ダメージ",
+          "icon": "sword",
+          "value": 7,
+          "corner": "br"
+        }
       ]
     },
     {
@@ -184,14 +234,17 @@
       "icon": "bolt",
       "value": 0,
       "max": 10,
-      "text": "敵に 10 ダメージ",
+      "text": "敵にダメージ",
       "rules": [
         {
           "conditions": [
             {
               "target": "ap",
               "op": ">=",
-              "value": 3
+              "value": {
+                "card": "heavy",
+                "parameter": "ap"
+              }
             },
             {
               "target": "hp",
@@ -203,12 +256,18 @@
             {
               "target": "ap",
               "op": "-",
-              "value": 3
+              "value": {
+                "card": "heavy",
+                "parameter": "ap"
+              }
             },
             {
               "target": "hp",
               "op": "-",
-              "value": 10
+              "value": {
+                "card": "heavy",
+                "parameter": "damage"
+              }
             },
             {
               "target": "combo",
@@ -237,6 +296,22 @@
               "value": 0
             }
           ]
+        }
+      ],
+      "parameters": [
+        {
+          "id": "ap",
+          "name": "消費 AP",
+          "icon": "bolt",
+          "value": 3,
+          "corner": "tl"
+        },
+        {
+          "id": "damage",
+          "name": "ダメージ",
+          "icon": "sword",
+          "value": 10,
+          "corner": "br"
         }
       ]
     },
