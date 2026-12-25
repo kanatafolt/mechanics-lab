@@ -206,3 +206,121 @@ test("draw and shuffle, zone-wide actions, card and token rotation", () => {
   assert.equal(byId.heavy.angle, 0);
   assert.equal(byId.token.angle, 90);
 });
+
+function project() {
+  const d = table([{ target: "finish", op: "call" }]);
+  d.globals = [
+    { id: "turn", type: "global", name: "ターン", value: 1, max: 10 },
+  ];
+  d.tags = [
+    { id: "enemy", name: "敵" },
+    { id: "ally", name: "味方" },
+  ];
+  for (const t of d.elements.filter((t) =>
+    ["ap", "hp", "token"].includes(t.id),
+  ))
+    t.tags = ["enemy", "ally"];
+  d.sets = [
+    {
+      id: "finish",
+      type: "ruleset",
+      name: "終了",
+      rules: [
+        {
+          conditions: [{ target: "turn", op: "=", value: 1 }],
+          effects: [{ target: "turn", op: "+", value: 1 }],
+        },
+        {
+          conditions: [{ target: 2, op: "=", value: { shared: "turn" } }],
+          effects: [
+            { target: { tag: "enemy", kind: "counter" }, op: "=", value: 0 },
+            { target: { tag: "ally", kind: "token" }, op: "tap" },
+            { target: "combo", op: "=", value: { shared: "turn" } },
+          ],
+        },
+      ],
+    },
+  ];
+  return d;
+}
+test("named sets can run directly or via an element with type-filtered tags and ordered globals", () => {
+  const d = parse(JSON.stringify(project()));
+  const direct = play(d, "finish").next,
+    via = play(d, "hit").next;
+  assert.deepEqual(via, direct);
+  assert.deepEqual(
+    via.elements.slice(0, 3).map((e) => e.value),
+    [0, 0, 2],
+  );
+  assert.equal(via.elements.at(-1).angle, 90);
+  assert.equal(via.globals[0].value, 2);
+  assert.equal(d.globals[0].value, 1);
+  assert.equal(d.elements[0].value, 5);
+});
+test("one tag effect reads its input once even if its source is also a target", () => {
+  const d = project();
+  d.sets[0].rules = [
+    {
+      conditions: [],
+      effects: [
+        {
+          target: { tag: "enemy", kind: "counter" },
+          op: "-",
+          value: { shared: "ap" },
+        },
+      ],
+    },
+  ];
+  const next = play(parse(JSON.stringify(d)), "finish").next;
+  assert.equal(next.elements[1].value, 15);
+});
+test("token parameters support multiple visible values and local arithmetic", () => {
+  const d = project(),
+    pawn = d.elements.at(-1);
+  pawn.parameters = ["atk", "def"].map((id) => ({
+    id,
+    name: id,
+    corner: "below",
+    value: 2,
+    color: "red",
+    icon: "sword",
+  }));
+  pawn.rules = [
+    {
+      conditions: [],
+      effects: [
+        {
+          target: { card: pawn.id, parameter: "atk" },
+          op: "+",
+          value: { shared: "turn" },
+        },
+      ],
+    },
+  ];
+  assert.equal(
+    play(parse(JSON.stringify(d)), pawn.id).next.elements.at(-1).parameters[0]
+      .value,
+    3,
+  );
+  pawn.parameters[0].corner = "tl";
+  assert.throws(() => parse(JSON.stringify(d)));
+});
+test("invalid global references, tag actions and nested sets are rejected", () => {
+  for (const change of [
+    (d) => d.tags.pop(),
+    (d) => d.globals.pop(),
+    (d) => d.sets.pop(),
+    (d) => (d.tags[0].id = "ap"),
+    (d) => (d.globals[0].value = 11),
+    (d) => (d.sets[0].rules[1].effects[0].target.kind = "card"),
+    (d) => d.sets[0].rules[0].effects.push({ op: "call", target: "finish" }),
+  ]) {
+    const d = project();
+    change(d);
+    assert.throws(() => parse(JSON.stringify(d)));
+  }
+});
+test("v4 migrates without changing elements", () => {
+  const d = { ...sample, version: 4 };
+  assert.deepEqual(parse(JSON.stringify(d)), sample);
+});

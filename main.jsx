@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  Globe2,
   ChevronDown,
   Undo2,
   Redo2,
@@ -32,7 +33,7 @@ import "./style.css";
 const uid = () => crypto.randomUUID();
 const blank = () => ({
   name: "無題の試作",
-  version: 4,
+  version: 5,
   id: uid(),
   elements: [],
 });
@@ -70,6 +71,7 @@ import {
 import { Inspector, Palette } from "./inspector";
 import "./table.css";
 import "./refinement.css";
+import { Globals, HiddenStats } from "./globals";
 const key = "mechanics-lab:autosave";
 const read = (k) => {
   try {
@@ -165,6 +167,8 @@ function readView(id) {
   return { pan: [0, 0], zoom: 1 };
 }
 function App() {
+  const [globals, expand] = useState(false),
+    [hover, inspect] = useState(null);
   const [doc, write] = useState(restore),
     [session, test] = useState(null),
     [ids, select] = useState([]),
@@ -230,8 +234,8 @@ function App() {
     remove(card) {
       const stack = members(els, current).reverse(),
         index = stack.findIndex((c) => c.id === card);
-      mutate((es) => {
-        freezeReferences(es, card);
+      mutate((es, next) => {
+        freezeReferences([...es, ...(next.sets || [])], card);
         es.splice(
           es.findIndex((t) => t.id === card),
           1,
@@ -304,7 +308,7 @@ function App() {
   }
   function mutate(fn) {
     const next = structuredClone(data);
-    fn(next.elements);
+    fn(next.elements, next);
     commit(next);
   }
   function undo(back = true) {
@@ -354,6 +358,7 @@ function App() {
       (810 - e.x - extent(e)[0] / 2) * z,
       (570 - e.y - extent(e)[1] / 2) * z,
     ]);
+    expand(false);
     show("right");
   }
   function all(es = els) {
@@ -397,23 +402,26 @@ function App() {
     select(selected);
   }
   function remove() {
-    const all = structuredClone(els);
+    const next = structuredClone(data),
+      all = next.elements;
     const remaining = all.filter((e) => !ids.includes(e.id));
+    const owners = [...remaining, ...(next.sets || [])];
     const refs = (r) =>
       [...r.conditions, ...r.effects].some((a) => ids.includes(a.target));
     if (
-      remaining.some((e) => e.rules.some(refs)) &&
+      owners.some((e) => e.rules.some(refs)) &&
       !confirm("この要素を参照するルールも削除しますか？")
     )
       return;
-    for (const e of remaining) e.rules = e.rules.filter((r) => !refs(r));
-    for (const key of ids) freezeReferences(all, key);
+    for (const e of owners) e.rules = e.rules.filter((r) => !refs(r));
+    for (const key of ids)
+      freezeReferences([...all, ...(next.sets || [])], key);
     const es = remaining;
     for (const e of es) {
       for (const k of ["owner", "hand", "zone"])
         if (ids.includes(e[k])) delete e[k];
     }
-    commit({ ...doc, elements: es });
+    commit({ ...next, elements: es });
     select([]);
   }
   function toggle() {
@@ -601,14 +609,15 @@ function App() {
     );
   }, [data]);
   async function action(kind, targets = ids) {
-    const first = get(targets[0]);
+    const first =
+      get(targets[0]) || data.sets?.find((t) => t.id === targets[0]);
     if (!first) return;
     if (kind === "paste") {
       try {
         const raw = JSON.parse(await navigator.clipboard.readText());
         if (latest.current.data !== data || latest.current.session) return;
         const next = structuredClone(doc);
-        next.elements
+        (first.type === "ruleset" ? next.sets : next.elements)
           .find((e) => e.id === first.id)
           .rules.push(...(Array.isArray(raw) ? raw : [raw]));
         change(parse(JSON.stringify(next)));
@@ -778,6 +787,7 @@ function App() {
         pop(null);
         open("");
         show("");
+        expand(false);
         inline(null);
         select([]);
         return;
@@ -1061,6 +1071,8 @@ function App() {
     pop({ kind: "menu", x: ev.clientX, y: ev.clientY, id: e.id });
   }
   function load(d) {
+    expand(false);
+    inspect(null);
     d = structuredClone(d);
     layout(d.elements);
     change(d);
@@ -1120,7 +1132,18 @@ function App() {
           height: bh,
           zIndex: moving ? 30000 : order.get(e.id),
         }}
-        onPointerDown={(ev) => start(ev, e)}
+        onPointerEnter={(ev) => {
+          if (!ghost && e.parameters?.some((p) => p.corner === "hidden"))
+            inspect({
+              id: e.id,
+              rect: ev.currentTarget.getBoundingClientRect(),
+            });
+        }}
+        onPointerLeave={() => inspect(null)}
+        onPointerDown={(ev) => {
+          inspect(null);
+          start(ev, e);
+        }}
         onContextMenu={(ev) => context(ev, e)}
         onKeyDown={(ev) => {
           if (ev.target === ev.currentTarget && ev.key === "Enter") {
@@ -1359,6 +1382,7 @@ function App() {
                 {cmd("テキストを編集", () => {
                   if (single && !hidden(e)) inline("name");
                   else {
+                    expand(false);
                     show("right");
                     requestAnimationFrame(() =>
                       document.querySelector('[aria-label="名前"]')?.focus(),
@@ -1372,7 +1396,10 @@ function App() {
                 <button onClick={() => pop({ ...popup, kind: "palette" })}>
                   アイコン・カラーを編集
                 </button>
-                {cmd("プロパティを開く", () => show("right"))}
+                {cmd("プロパティを開く", () => {
+                  expand(false);
+                  show("right");
+                })}
                 <hr />
                 {cmd("複製", duplicate)}
                 {cmd("削除", remove)}
@@ -1407,7 +1434,7 @@ function App() {
   return (
     <>
       <header>
-        <img src="./mark.svg" width="32" />
+        <img src={dark ? "./mark-dark.svg" : "./mark.svg"} width="32" />
         <b className="brand">Mechanics Lab</b>
         <i />
         <button
@@ -1440,6 +1467,16 @@ function App() {
             {migrationNote} ×
           </button>
         )}
+        <Tool
+          title="グローバル設定"
+          icon={Globe2}
+          aria-expanded={globals}
+          className={globals ? "active" : ""}
+          onClick={() => {
+            expand(!globals);
+            show(globals ? "" : "right");
+          }}
+        />
         <Tool
           title={dark ? "ライトモード" : "ダークモード"}
           icon={dark ? Sun : Moon}
@@ -1563,6 +1600,7 @@ function App() {
                             : [...ids, e.id]
                           : [e.id],
                       );
+                      expand(false);
                       show("right");
                     }}
                     onContextMenu={(ev) => context(ev, e)}
@@ -1678,9 +1716,16 @@ function App() {
         </div>
         <aside
           className={"right " + (panel === "right" ? "opened" : "")}
-          key={session ? "play" : id}
+          key={globals ? "globals" : session ? "play" : id}
         >
-          {session ? (
+          {globals ? (
+            <Globals
+              {...{ data, commit, run, notify }}
+              paste={(id) => action("paste", [id])}
+              playing={!!session}
+              close={() => expand(false)}
+            />
+          ) : session ? (
             <>
               <h3>
                 <Play />
@@ -1704,6 +1749,19 @@ function App() {
             </>
           ) : (
             <Inspector
+              data={data}
+              toggleTag={(tag) => {
+                const remove = items.every((e) => e.tags?.includes(tag));
+                mutate((es) => {
+                  for (const e of es)
+                    if (ids.includes(e.id)) {
+                      const tags = new Set(e.tags);
+                      if (remove) tags.delete(tag);
+                      else tags.add(tag);
+                      e.tags = [...tags];
+                    }
+                });
+              }}
               {...{
                 items,
                 deckTools,
@@ -1721,6 +1779,9 @@ function App() {
           )}
         </aside>
       </main>
+      {hover && !drag && !popup && !modal && (
+        <HiddenStats e={get(hover.id)} rect={hover.rect} icons={icons} />
+      )}
       {menu()}
       {modal && (
         <div
@@ -1797,7 +1858,10 @@ function App() {
                   キーか右上メニュー。カードはダブルクリックで反転。プレイマット・手札・デッキにドラッグして配置します。デッキはクリックでドロー、ダブルクリックで回収、左右に振って離すとシャッフルします。
                 </p>
                 <p>
-                  ルールはクリック時に上から順に判定し、すべての条件を満たすと効果を順に実行します。カードのパラメータは四隅に表示でき、条件・効果の数値欄から参照できます。説明文は自由に編集できます。
+                  ルールはクリック時に上から順に判定し、すべての条件を満たすと効果を順に実行します。カードの四隅やコマの名前の下に固有値を表示できます。非表示の値はマウスを重ねて確認できます。
+                </p>
+                <p>
+                  右上の地球アイコンでグローバル設定を開きます。タグを作り、プロパティで要素に付けると、効果で種別とタグを選んでまとめて操作できます。ルールセットは効果から呼び出すか、プレイ中に直接実行できます。
                 </p>
                 <p>
                   サンプルでは「攻撃 → 連撃 →
@@ -1813,7 +1877,7 @@ function App() {
                 <p>
                   編集内容を書き出すか、JSON を貼り付けて読み込めます。{" "}
                   <a href="./mechanics.schema.json" download>
-                    スキーマ v4
+                    スキーマ v5
                   </a>
                 </p>
                 <div className="flex">

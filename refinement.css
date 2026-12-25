@@ -538,3 +538,190 @@
   padding: 14px;
   box-shadow: 0 2px 12px #15243140;
 }
+
+/* Parameter chips and numeric controls */
+.frame .piece .badge,
+.frame .piece.counter .stepper button {
+  background: color-mix(in srgb, var(--tone) 12%, white);
+  color: color-mix(in srgb, var(--tone) 56%, #070f26);
+  border: 1px solid color-mix(in srgb, var(--tone) 75%, #121825);
+  box-shadow: 0 1px 3px #131a3926;
+}
+.dark .frame .piece .badge,
+.dark .frame .piece.counter .stepper button {
+  background: color-mix(in srgb, var(--tone) 79%, white);
+  color: #11182c;
+  border-color: color-mix(in srgb, var(--tone) 46%, white);
+}
+.frame .piece.counter .stepper button:hover {
+  background: white;
+  color: #17203a;
+}
+.frame .piece.counter .stepper button {
+  width: 27px;
+  height: 27px;
+}
+.pinLabel {
+  position: absolute;
+  bottom: calc(50% + 30px);
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 4px;
+}
+.frame .token .pin {
+  top: 14px;
+}
+.pinStats {
+  display: flex;
+  justify-content: center;
+  gap: 3px;
+  flex-wrap: wrap;
+  width: 130px;
+}
+.pinStats:empty {
+  display: none;
+}
+.pinStats .badge {
+  position: static;
+  height: 22px;
+  font-size: 12px;
+  border-radius: 7px;
+  padding: 0 5px;
+}
+.pinStats .badge svg {
+  width: 13px;
+  height: 13px;
+}
+.paramColors {
+  margin: 11px 3px;
+  justify-content: space-between;
+}
+.paramColors button {
+  width: 21px;
+  height: 21px;
+}
+.colors button.inherit {
+  background: transparent;
+  border: 1px dashed var(--muted);
+  font-size: 14px;
+}
+.hiddenStats {
+  position: fixed;
+  pointer-events: none;
+  z-index: 90000;
+  border-radius: 12px;
+  box-shadow: 0 6px 18px #10172930;
+  border: 1px solid #abb5c9;
+  background: white;
+  padding: 8px 12px;
+  display: grid;
+  column-gap: 14px;
+}
+.dark .hiddenStats {
+  background: #232938;
+  border-color: #707b96;
+}
+.hiddenStats div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  min-width: 0;
+  font-size: 13px;
+}
+.hiddenStats svg {
+  width: 16px;
+  color: var(--tone);
+  flex: none;
+}
+.hiddenStats span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hiddenStats b {
+  margin-left: auto;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--tone) 20%, transparent);
+  padding: 2px 6px;
+}
+.effectRow > select:first-child {
+  grid-column: 1/3;
+  grid-row: 1;
+}
+.effectRow .valueField {
+  grid-column: 1/2;
+}
+.effectRow > select[aria-label="演算"] {
+  grid-column: 2;
+  grid-row: 2;
+}
+.effectRow .valueField:last-child {
+  grid-column: 1/3;
+}
+.logicRow .valueField select {
+  width: 100%;
+  min-width: 0;
+}
+.globals > h3:first-child {
+  position: sticky;
+  top: 0;
+  background: white;
+  z-index: 2;
+}
+.dark .globals > h3:first-child {
+  background: #20242d;
+}
+.globals p {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.7;
+  margin: 0;
+}
+.globals .pad {
+  padding: 12px 14px;
+}
+.globalLine,
+.tagList {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.globalLine {
+  margin: 4px 0 9px;
+}
+.globalLine input,
+.globalLine b {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.globalLine input[type="number"] {
+  flex: 0 0 85px;
+  font-weight: bold;
+  font-variant-numeric: tabular-nums;
+}
+.globalLine small {
+  white-space: nowrap;
+}
+.globalLine button {
+  flex: none;
+}
+.tagList {
+  flex-wrap: wrap;
+}
+.tagList button {
+  font-size: 13px;
+  height: auto;
+  min-height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  white-space: normal;
+  max-width: 100%;
+}
+.tagList button[aria-pressed="true"] {
+  background: var(--accent);
+  color: white;
+}

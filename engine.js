@@ -3,7 +3,7 @@ import schema from "./mechanics.schema.json" with { type: "json" };
 const validate = new Ajv().compile(schema);
 import { clamp, deckAction, extent, place, members, layout } from "./board.js";
 export { clamp };
-export const numeric = (e) => ["counter", "die"].includes(e.type);
+export const numeric = (e) => ["counter", "die", "global"].includes(e.type);
 export const sidesList = schema.definitions.element.properties.sides.enum;
 export const minimum = (e) =>
   e.type !== "die" ? 0 : e.mode === "dice" ? e.count : (e.min ?? 1);
@@ -38,6 +38,7 @@ export function roll(e, random = Math.random) {
   };
 }
 export const actions = {
+  ruleset: ["call"],
   counter: ["+", "-", "=", "max"],
   parameter: ["+", "-", "="],
   die: ["roll", "="],
@@ -45,11 +46,13 @@ export const actions = {
   card: ["up", "down", "flip", "tap", "untap"],
   token: ["tap", "untap"],
 };
+actions.global = actions.counter;
 actions.hand = actions.mat = actions.card;
 export const labels = {
   "+": "加算",
   "-": "減算",
   "=": "代入",
+  call: "実行",
   max: "最大値にする",
   roll: "振る",
   draw: "ドロー",
@@ -92,7 +95,7 @@ export function freezeReferences(elements, id, parameter) {
     }
 }
 function migrate(data, warn) {
-  data.version = 4;
+  data.version = 5;
   if (!Array.isArray(data.elements)) return;
   let literals = 0,
     removed = 0;
@@ -133,6 +136,7 @@ function migrate(data, warn) {
 export function parse(text, warn = () => {}) {
   const data = JSON.parse(text);
   if ([1, 2, 3].includes(data?.version)) migrate(data, warn);
+  if (data?.version === 4) data.version = 5;
   if (!validate(data)) {
     const err = validate.errors[0];
     throw Error(
@@ -144,15 +148,22 @@ export function parse(text, warn = () => {}) {
     );
   }
   const ids = new Set();
-  for (const e of data.elements) {
+  const all = targets(data),
+    tags = new Set(data.tags?.map((t) => t.id));
+  for (const e of [...all, ...(data.tags || [])]) {
+    if (e.tags?.some((id) => !tags.has(id))) throw Error("未定義のタグです");
+
     if (ids.has(e.id)) throw Error("ID の重複: " + e.id);
     ids.add(e.id);
     if (e.parameters) {
       const visible = e.parameters.filter((p) => p.corner !== "hidden");
       if (
-        e.type !== "card" ||
+        !["card", "token"].includes(e.type) ||
         new Set(e.parameters.map((p) => p.id)).size !== e.parameters.length ||
-        new Set(visible.map((p) => p.corner)).size !== visible.length
+        (e.type === "card"
+          ? visible.some((p) => p.corner === "below") ||
+            new Set(visible.map((p) => p.corner)).size !== visible.length
+          : visible.some((p) => p.corner !== "below"))
       )
         throw Error(e.id + " のパラメータ ID または表示位置が無効です");
     }
@@ -167,26 +178,32 @@ export function parse(text, warn = () => {}) {
         throw Error(e.id + " の初期値が範囲外です");
     }
   }
-  for (const e of data.elements)
+  for (const e of [...data.elements, ...(data.sets || [])])
     for (const rule of e.rules) {
       for (const c of rule.conditions) {
-        valueOf(data.elements, e, c.target);
-        valueOf(data.elements, e, c.value);
+        valueOf(all, e, c.target);
+        valueOf(all, e, c.value);
       }
       for (const a of rule.effects) {
-        const t = resolve(data.elements, e, a.target);
+        const t = a.target.tag
+          ? tags.has(a.target.tag) && { type: a.target.kind }
+          : resolve(all, e, a.target);
+        if (e.type === "ruleset" && a.op === "call")
+          throw Error("ルールセットの入れ子は使用できません");
         if (!t || !actions[t.type ?? "parameter"]?.includes(a.op))
           throw Error(e.name + " の効果の対象または操作が無効です");
-        if (arithmetic(a.op)) valueOf(data.elements, e, a.value);
+        if (arithmetic(a.op)) valueOf(all, e, a.value);
       }
     }
   const byId = new Map(data.elements.map((e) => [e.id, e.type]));
   for (const e of data.elements) {
     if (
       (e.zone &&
-        (e.type !== "card" ||
+        (!["card", "token"].includes(e.type) ||
           !["deck", "mat", "hand"].includes(byId.get(e.zone)))) ||
-      (e.owner && (e.type !== "card" || byId.get(e.owner) !== "deck")) ||
+      (e.owner &&
+        (!["card", "token"].includes(e.type) ||
+          byId.get(e.owner) !== "deck")) ||
       (e.hand && (e.type !== "deck" || byId.get(e.hand) !== "hand"))
     )
       throw Error(e.id + " の配置先が無効です");
@@ -201,17 +218,36 @@ const compare = {
   ">=": (a, b) => a >= b,
   "<=": (a, b) => a <= b,
 };
+export const targets = (data) => [
+  ...data.elements,
+  ...(data.globals || []),
+  ...(data.sets || []),
+];
 export function play(data, id, delta) {
   const next = structuredClone(data),
     els = next.elements,
     log = [],
     events = [];
-  const e = els.find((t) => t.id === id),
-    read = (ref) => valueOf(els, e, ref);
-  function apply({ target, op, value }) {
-    const t = resolve(els, e, target);
+  const all = targets(next),
+    e = all.find((t) => t.id === id);
+  function apply(owner, { target, op, value }) {
+    if (target.tag) {
+      const group = els.filter(
+        (t) => t.type === target.kind && t.tags?.includes(target.tag),
+      );
+      const amount = arithmetic(op) ? valueOf(all, owner, value) : undefined;
+      for (const t of group) apply(owner, { target: t.id, op, value: amount });
+      return;
+    }
+    const t = resolve(all, owner, target);
     if (!t || !actions[t.type ?? "parameter"]?.includes(op))
       throw Error("無効な操作です");
+    if (op === "call") {
+      if (owner.type === "ruleset")
+        throw Error("ルールセットの入れ子は使用できません");
+      execute(t);
+      return;
+    }
     if (op === "roll") {
       const rolled = roll(t);
       t.value = rolled.value;
@@ -227,7 +263,7 @@ export function play(data, id, delta) {
     } else if (arithmetic(op) || op === "max") {
       if (t.type === "die") events.push({ type: "assign", id: t.id });
       const before = t.value;
-      const n = op === "max" ? t.max : read(value);
+      const n = op === "max" ? t.max : valueOf(all, owner, value);
       t.value = clamp(
         op === "+" ? before + n : op === "-" ? before - n : n,
         t.type ? minimum(t) : -99999,
@@ -250,18 +286,18 @@ export function play(data, id, delta) {
       log.push(t.name + " " + labels[op]);
     }
   }
-  if (delta !== undefined) apply({ target: id, op: "+", value: delta });
-  else {
-    if (e.type === "die") apply({ target: id, op: "roll" });
+  function execute(e) {
+    const read = (ref) => valueOf(all, e, ref);
+    if (e.type === "die") apply(e, { target: id, op: "roll" });
     for (const rule of e.rules) {
       const failed = rule.conditions.find(
         (a) => !compare[a.op](read(a.target), read(a.value)),
       );
-      if (!failed) rule.effects.forEach(apply);
+      if (!failed) rule.effects.forEach((a) => apply(e, a));
       else if (!log.length)
         log.push(
           "条件未達  " +
-            (resolve(els, e, failed.target)?.name ?? failed.target) +
+            (resolve(all, e, failed.target)?.name ?? failed.target) +
             " " +
             failed.op +
             " " +
@@ -269,6 +305,8 @@ export function play(data, id, delta) {
         );
     }
   }
+  if (delta !== undefined) apply(e, { target: id, op: "+", value: delta });
+  else execute(e);
   layout(els);
   return {
     next,

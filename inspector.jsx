@@ -8,6 +8,7 @@ import {
   Trash2,
   Workflow,
   ClipboardPaste,
+  RotateCcw,
   RotateCw,
   FlipHorizontal2,
 } from "lucide-react";
@@ -191,13 +192,16 @@ function DiceSettings({ e, patch }) {
 function Parameters({ e, patch, dropParameter }) {
   const [opened, expand] = React.useState(null);
   const list = e.parameters || [];
-  const positions = {
-    hidden: "非表示",
-    tl: "左上",
-    tr: "右上",
-    bl: "左下",
-    br: "右下",
-  };
+  const positions =
+    e.type === "token"
+      ? { hidden: "非表示", below: "名前の下" }
+      : {
+          hidden: "非表示",
+          tl: "左上",
+          tr: "右上",
+          bl: "左下",
+          br: "右下",
+        };
   return (
     <>
       <h3>
@@ -258,6 +262,26 @@ function Parameters({ e, patch, dropParameter }) {
                     onClick={() => dropParameter(p.id)}
                   />
                 </div>
+                <div className="colors flex paramColors">
+                  {Object.entries({ inherit: "要素と同色", ...colors }).map(
+                    ([key, title]) => (
+                      <button
+                        key={key}
+                        title={title}
+                        aria-label={"パラメータ色 " + title}
+                        className={
+                          key +
+                          ((p.color || "inherit") === key ? " chosen" : "")
+                        }
+                        onClick={() =>
+                          change({ color: key === "inherit" ? undefined : key })
+                        }
+                      >
+                        {key === "inherit" ? <RotateCcw size={12} /> : ""}
+                      </button>
+                    ),
+                  )}
+                </div>
                 {opened === p.id && (
                   <IconPicker
                     value={p.icon}
@@ -265,7 +289,7 @@ function Parameters({ e, patch, dropParameter }) {
                   />
                 )}
                 <label>
-                  カード上の表示
+                  {e.type === "token" ? "コマの表示" : "カード上の表示"}
                   <select
                     aria-label="表示位置"
                     value={p.corner}
@@ -276,6 +300,7 @@ function Parameters({ e, patch, dropParameter }) {
                         value={k}
                         key={k}
                         disabled={
+                          e.type === "card" &&
                           k !== "hidden" &&
                           list.some((t) => t !== p && t.corner === k)
                         }
@@ -437,6 +462,8 @@ function DeckList({ cards, select, deckTools }) {
   );
 }
 export function Inspector({
+  data,
+  toggleTag,
   items,
   els,
   deckTools,
@@ -643,7 +670,23 @@ export function Inspector({
               ))}
             </div>
           </div>
-          {!many && e.type === "card" && (
+          {!!data.tags?.length && (
+            <>
+              <h3>タグ</h3>
+              <div className="pad tagList">
+                {data.tags.map((t) => (
+                  <button
+                    key={t.id}
+                    aria-pressed={items.every((i) => i.tags?.includes(t.id))}
+                    onClick={() => toggleTag(t.id)}
+                  >
+                    #{t.name}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          {!many && ["card", "token"].includes(e.type) && (
             <Parameters {...{ e, patch, dropParameter }} />
           )}
           {!many && (
@@ -665,6 +708,7 @@ export function Inspector({
               </h3>
               <div className="pad">
                 <Rules
+                  data={data}
                   owner={e}
                   els={els}
                   rules={e.rules}

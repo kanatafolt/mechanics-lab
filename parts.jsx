@@ -28,7 +28,7 @@ import {
   RectangleVertical,
   Hash,
   MousePointer2,
-  Circle,
+  ChessPawn,
   Type,
   Dices,
   Sword,
@@ -52,7 +52,7 @@ export const types = {
   card: ["カード", RectangleVertical],
   counter: ["カウンター", Hash],
   button: ["ボタン", MousePointer2],
-  token: ["コマ", Circle],
+  token: ["コマ", ChessPawn],
   text: ["テキスト", Type],
   die: ["ダイス", Dices],
   mat: ["プレイマット", Grid3X3],
@@ -371,7 +371,12 @@ export function Piece({
   if (e.type === "token")
     return (
       <>
-        {label()}
+        <div className="pinLabel">
+          {label()}
+          <div className="pinStats">
+            <Badges e={e} />
+          </div>
+        </div>
         <div className="pin">{symbol}</div>
       </>
     );
@@ -411,23 +416,7 @@ export function Piece({
   if (e.type === "card") {
     return (
       <>
-        {!e.flipped &&
-          e.parameters
-            ?.filter((p) => p.corner !== "hidden")
-            .map((p) => {
-              const I = icons[p.icon];
-              return (
-                <b
-                  key={p.id}
-                  className={"badge " + p.corner}
-                  title={p.name}
-                  aria-label={p.name + " " + p.value}
-                >
-                  {p.icon !== "none" && <I />}
-                  {p.value}
-                </b>
-              );
-            })}
+        {!e.flipped && <Badges e={e} />}
         {e.icon !== "none" &&
           (e.flipped ? <BackArt icon={e.icon} /> : <Art icon={e.icon} />)}
         <strong>{label()}</strong>
@@ -479,6 +468,7 @@ const compareText = { ">=": "≥", "<=": "≤", "!=": "≠" };
 function sourceKey(ref) {
   if (typeof ref === "number") return "";
   if (typeof ref === "string") return ref;
+  if (ref.tag) return "#" + ref.kind + ":" + ref.tag;
   return ref.shared ?? ":" + ref.parameter;
 }
 function ValueField({
@@ -512,9 +502,7 @@ function ValueField({
         {allowNumber && <option value="">固定値</option>}
         {choices.map((t) => (
           <option key={t.key} value={t.key}>
-            {t.key === key
-              ? t.label.split(" ・ ").slice(1).join(" ・ ")
-              : t.label}
+            {t.label}
           </option>
         ))}
       </select>
@@ -524,38 +512,59 @@ function ValueField({
     </div>
   );
 }
-export function Rules({ rules, els, owner, update, copyRule }) {
+export function Rules({ rules, els, owner, update, copyRule, data }) {
+  const numericSources = [...els, ...(data.globals || [])];
+  const kinds = {
+    ...Object.fromEntries(Object.entries(types).map(([k, v]) => [k, v[0]])),
+    parameter: "固有パラメータ",
+    global: "グローバルパラメータ",
+    ruleset: "ルールセット",
+  };
   const choices = [
-    ...els.filter(numeric).map((t) => ({
+    ...numericSources.filter(numeric).map((t) => ({
       key: t.id,
       type: t.type,
-      label: types[t.type][0] + " ・ " + (t.name || t.id),
+      label: t.name || t.id,
       ref: t.id,
       value: t.value,
     })),
     ...(owner.parameters || []).map((p) => ({
       key: ":" + p.id,
       type: "parameter",
-      label: "固有 ・ " + p.name,
+      label: p.name,
       ref: { card: owner.id, parameter: p.id },
       value: p.value,
     })),
   ];
-  const effects = [
+  const direct = [
     ...choices,
-    ...els
+    ...[...els, ...(owner.type === "ruleset" ? [] : data.sets || [])]
       .filter((t) => actions[t.type] && !numeric(t))
       .map((t) => ({
         key: t.id,
         type: t.type,
-        label:
-          types[t.type][0] +
-          " ・ " +
-          (t.name || t.id) +
-          (owner.id === t.id ? "（自身）" : ""),
+        label: t.name || t.id,
         ref: t.id,
       })),
-  ];
+  ].map((t) => ({ ...t, label: t.label + (t.ref === owner.id ? " ★" : "") }));
+  const groups = Object.keys(types)
+    .filter((k) => actions[k])
+    .flatMap((kind) =>
+      (data.tags || []).map((tag) => {
+        const ref = { tag: tag.id, kind },
+          count = els.filter(
+            (e) => e.type === kind && e.tags?.includes(tag.id),
+          ).length;
+        return {
+          key: sourceKey(ref),
+          type: kind,
+          label: "#" + tag.name + " (" + count + ")",
+          ref,
+        };
+      }),
+    );
+  const effects = [...direct, ...groups],
+    available = [...new Set(effects.map((t) => t.type))];
   const set = (fn) => {
     const copy = structuredClone(rules);
     fn(copy);
@@ -586,14 +595,39 @@ export function Rules({ rules, els, owner, update, copyRule }) {
         </div>
         {!rows.length && <small>{cond ? "常に実行" : "効果なし"}</small>}
         {rows.map((a, j) => {
+          const kind = targets.find((t) => t.key === sourceKey(a.target))?.type;
           const replace = (item) => set((d) => (d[i][key][j] = item));
           return (
-            <div className="logicRow" key={j}>
+            <div className={cond ? "logicRow" : "logicRow effectRow"} key={j}>
+              {!cond && (
+                <select
+                  aria-label="対象の種別"
+                  value={kind}
+                  onChange={(ev) => {
+                    const t = effects.find((t) => t.type === ev.target.value);
+                    replace(
+                      make(
+                        t.ref,
+                        ops(t.ref).includes(a.op) ? a.op : ops(t.ref)[0],
+                        a.value,
+                      ),
+                    );
+                  }}
+                >
+                  {available.map((k) => (
+                    <option key={k} value={k}>
+                      {kinds[k]}
+                    </option>
+                  ))}
+                </select>
+              )}
               <ValueField
                 left
                 title={cond ? "左辺" : "対象"}
                 value={a.target}
-                choices={targets}
+                choices={
+                  cond ? targets : targets.filter((t) => t.type === kind)
+                }
                 allowNumber={cond}
                 change={(t) =>
                   replace(
@@ -638,7 +672,10 @@ export function Rules({ rules, els, owner, update, copyRule }) {
       {rules.map((r, i) => (
         <article key={i}>
           <div className="line">
-            <b>クリック時　{String(i + 1).padStart(2, "0")}</b>
+            <b>
+              {owner.type === "ruleset" ? "実行時" : "クリック時"}　
+              {String(i + 1).padStart(2, "0")}
+            </b>
             <div className="flex">
               <Tool
                 title="このルールをコピー"
@@ -675,4 +712,23 @@ export function Rules({ rules, els, owner, update, copyRule }) {
       </button>
     </>
   );
+}
+
+function Badges({ e }) {
+  return e.parameters
+    ?.filter((p) => p.corner !== "hidden")
+    .map((p) => {
+      const I = icons[p.icon];
+      return (
+        <b
+          key={p.id}
+          className={["badge", p.corner, p.color || ""].join(" ")}
+          title={p.name}
+          aria-label={p.name + " " + p.value}
+        >
+          {p.icon !== "none" && <I />}
+          {p.value}
+        </b>
+      );
+    });
 }
