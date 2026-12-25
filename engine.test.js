@@ -89,3 +89,36 @@ test("validate physical dice and resolve total before applying conditions", () =
   die.max = 200;
   assert.throws(load);
 });
+import { freezeReferences } from "./engine.js";
+test("parameters work in both conditions and effects, including references from other cards", () => {
+  const d = structuredClone(sample);
+  const c = d.elements[3];
+  c.parameters[0].value = 6;
+  assert.equal(play(d, c.id).next.elements[1].value, 20);
+  c.parameters[0].value = 2;
+  c.rules[0].effects[1].value = { card: "heavy", parameter: "damage" };
+  const r = play(d, c.id);
+  assert.equal(r.next.elements[0].value, 3);
+  assert.equal(r.next.elements[1].value, 10);
+  freezeReferences(d.elements, "heavy", "damage");
+  assert.equal(c.rules[0].effects[1].value, 10);
+});
+test("reject invalid parameter references and duplicate corners", () => {
+  const d = structuredClone(sample);
+  const c = d.elements[3];
+  c.parameters[1].corner = "tl";
+  assert.throws(() => parse(JSON.stringify(d)));
+  c.parameters[1].corner = "hidden";
+  c.parameters[0].corner = "hidden";
+  assert.doesNotThrow(() => parse(JSON.stringify(d)));
+  c.parameters.pop();
+  assert.throws(() => parse(JSON.stringify(d)));
+});
+test("percentile roll exposes separate tens and ones", () => {
+  const result = roll(
+    { type: "die", mode: "dice", count: 1, sides: 100 },
+    () => 0,
+  );
+  assert.deepEqual(result.faces, ["00", 0]);
+  assert.equal(result.value, 100);
+});

@@ -10,7 +10,7 @@ export function roll(e, random = Math.random) {
   const pick = (n) => Math.floor(random() * n);
   if (e.mode !== "dice") {
     const value = minimum(e) + pick(e.max - minimum(e) + 1);
-    return { value, detail: String(value) };
+    return { value, faces: [value], detail: String(value) };
   }
   if (e.sides === 100) {
     const tens = pick(10) * 10,
@@ -18,6 +18,7 @@ export function roll(e, random = Math.random) {
     const value = tens + ones || 100;
     return {
       value,
+      faces: [String(tens).padStart(2, "0"), ones],
       detail:
         "1d100 ・ " +
         String(tens).padStart(2, "0") +
@@ -31,12 +32,36 @@ export function roll(e, random = Math.random) {
   const value = dice.reduce((a, b) => a + b, 0);
   return {
     value,
+    faces: dice,
     detail: e.count + "d" + e.sides + " ・ " + dice.join(" + ") + " = " + value,
   };
 }
+export function operand(elements, value) {
+  if (typeof value === "number") return value;
+  const p = elements
+    .find((e) => e.id === value.card)
+    ?.parameters?.find((p) => p.id === value.parameter);
+  if (!p)
+    throw Error(
+      "パラメータがありません: " + value.card + " / " + value.parameter,
+    );
+  return p.value;
+}
+// Removing a card or a parameter must leave other rules usable.
+export function freezeReferences(elements, card, parameter) {
+  for (const e of elements)
+    for (const r of e.rules)
+      for (const a of [...r.conditions, ...r.effects]) {
+        if (
+          a.value.card === card &&
+          (!parameter || a.value.parameter === parameter)
+        )
+          a.value = operand(elements, a.value);
+      }
+}
 export function parse(text) {
   const data = JSON.parse(text);
-  if (data?.version === 1) data.version = 2;
+  if ([1, 2].includes(data?.version)) data.version = 3;
   if (!validate(data)) {
     const err = validate.errors[0];
     throw Error(
@@ -52,6 +77,15 @@ export function parse(text) {
   for (const e of data.elements) {
     if (ids.has(e.id)) throw Error("ID の重複: " + e.id);
     ids.add(e.id);
+    if (e.parameters) {
+      const visible = e.parameters.filter((p) => p.corner !== "hidden");
+      if (
+        e.type !== "card" ||
+        new Set(e.parameters.map((p) => p.id)).size !== e.parameters.length ||
+        new Set(visible.map((p) => p.corner)).size !== visible.length
+      )
+        throw Error(e.id + " のパラメータ ID または表示位置が無効です");
+    }
     if (numeric(e)) {
       targets.add(e.id);
       if (
@@ -67,6 +101,7 @@ export function parse(text) {
   for (const e of data.elements)
     for (const r of e.rules)
       for (const a of [...r.conditions, ...r.effects]) {
+        operand(data.elements, a.value);
         if (!targets.has(a.target))
           throw Error(e.id + " の参照先が無効です: " + a.target);
       }
@@ -92,11 +127,13 @@ const compare = {
   "<=": (a, b) => a <= b,
 };
 export function play(data, id, delta) {
+  let rolled;
   const next = structuredClone(data),
     log = [];
   const get = (i) => next.elements.find((e) => e.id === i);
   const e = get(id);
   function apply({ target, op, value }) {
+    value = operand(next.elements, value);
     const t = get(target),
       old = t.value;
     t.value = clamp(
@@ -109,13 +146,15 @@ export function play(data, id, delta) {
   if (delta !== undefined) apply({ target: id, op: "+", value: delta });
   else {
     if (e.type === "die") {
-      const { value, detail } = roll(e);
+      rolled = roll(e);
+      const { value, detail } = rolled;
       e.value = value;
       log.push(detail);
     }
     for (const rule of e.rules) {
       const failed = rule.conditions.find(
-        (a) => !compare[a.op](get(a.target).value, a.value),
+        (a) =>
+          !compare[a.op](get(a.target).value, operand(next.elements, a.value)),
       );
       if (!failed) rule.effects.forEach(apply);
       else if (!log.length)
@@ -125,9 +164,9 @@ export function play(data, id, delta) {
             " " +
             failed.op +
             " " +
-            failed.value,
+            operand(next.elements, failed.value),
         );
     }
   }
-  return { next, log };
+  return { next, log, rolled };
 }

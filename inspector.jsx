@@ -1,5 +1,8 @@
 import React from "react";
 import {
+  Plus,
+  GripVertical,
+  Settings2,
   SlidersHorizontal,
   Copy,
   Trash2,
@@ -145,9 +148,236 @@ function DiceSettings({ e, patch }) {
     </>
   );
 }
+function Parameters({ e, patch, dropParameter }) {
+  const [opened, expand] = React.useState(null);
+  const list = e.parameters || [];
+  const positions = {
+    hidden: "非表示",
+    tl: "左上",
+    tr: "右上",
+    bl: "左下",
+    br: "右下",
+  };
+  const rename = {
+    sword: "剣",
+    swords: "双剣",
+    star: "星",
+    bolt: "雷",
+    heart: "ハート",
+    flame: "炎",
+    shield: "盾",
+    cycle: "循環",
+    dice: "ダイス",
+    none: "なし",
+  };
+  return (
+    <>
+      <h3>
+        <Settings2 />
+        パラメータ <small>{list.length}</small>
+        <div className="spacer" />
+        <Tool
+          title="パラメータを追加"
+          disabled={list.length >= 32}
+          icon={Plus}
+          onClick={() =>
+            patch({
+              parameters: [
+                ...list,
+                {
+                  id: crypto.randomUUID(),
+                  name: "パラメータ " + (list.length + 1),
+                  icon: "none",
+                  value: 1,
+                  corner: "hidden",
+                },
+              ],
+            })
+          }
+        />
+      </h3>
+      {list.length > 0 && (
+        <div className="params">
+          {list.map((p) => {
+            const change = (changes) =>
+              patch({
+                parameters: list.map((t) =>
+                  t === p ? { ...p, ...changes } : t,
+                ),
+              });
+            return (
+              <section key={p.id}>
+                <div className="paramFields">
+                  <Tool
+                    title="パラメータのアイコン"
+                    icon={icons[p.icon]}
+                    onClick={() => expand(opened === p.id ? null : p.id)}
+                  />
+                  <input
+                    aria-label="パラメータ名"
+                    value={p.name}
+                    maxLength={48}
+                    onChange={(ev) => change({ name: ev.target.value })}
+                  />
+                  <Num
+                    aria-label="パラメータ値"
+                    value={p.value}
+                    onChange={(value) => change({ value })}
+                  />
+                  <Tool
+                    title="パラメータを削除"
+                    icon={Trash2}
+                    onClick={() => dropParameter(p.id)}
+                  />
+                </div>
+                {opened === p.id && (
+                  <div className="symbols flex">
+                    {Object.entries(icons).map(([name, I]) => (
+                      <Tool
+                        key={name}
+                        icon={I}
+                        title={rename[name]}
+                        className={p.icon === name ? "active" : ""}
+                        onClick={() => {
+                          change({ icon: name });
+                          expand(null);
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
+                <label>
+                  カード上の表示
+                  <select
+                    aria-label="表示位置"
+                    value={p.corner}
+                    onChange={(ev) => change({ corner: ev.target.value })}
+                  >
+                    {Object.entries(positions).map(([k, n]) => (
+                      <option
+                        value={k}
+                        key={k}
+                        disabled={
+                          k !== "hidden" &&
+                          list.some((t) => t !== p && t.corner === k)
+                        }
+                      >
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </section>
+            );
+          })}
+        </div>
+      )}
+    </>
+  );
+}
+function DeckList({ cards, select, deckTools }) {
+  const [chosen, pick] = React.useState(null),
+    [gap, mark] = React.useState(null);
+  const gesture = React.useRef(null);
+  const list = React.useRef();
+  function keyboard(ev) {
+    if (!chosen || !cards.some((c) => c.id === chosen)) return;
+    const clone = (ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "d";
+    if (!clone && !["Delete", "Backspace"].includes(ev.key)) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (ev.repeat) return;
+    const next = clone ? deckTools.copy(chosen) : deckTools.remove(chosen);
+    pick(next);
+    requestAnimationFrame(() =>
+      Array.from(list.current?.children || [])
+        .find((el) => el.dataset.card === next)
+        ?.focus(),
+    );
+  }
+  function move(ev, done) {
+    const g = gesture.current;
+    if (!g) return;
+    const x = ev.clientX,
+      y = ev.clientY;
+    if (Math.hypot(x - g.x, y - g.y) > 4) g.moved = true;
+    if (g.moved) {
+      const r = list.current.getBoundingClientRect();
+      const inList =
+        x >= r.left - 8 &&
+        x <= r.right + 8 &&
+        y >= r.top - 10 &&
+        y <= r.bottom + 10;
+      const before = inList
+        ? Array.from(list.current.children).find((el) => {
+            const box = el.getBoundingClientRect();
+            // Dropping on a row's center should move into that row from either side.
+            const threshold = box.top + box.height * (y < g.y ? 0.63 : 0.37);
+            return el.dataset.card !== g.id && y < threshold;
+          })?.dataset.card
+        : null;
+      mark(inList ? before || "end" : null);
+      deckTools.drag(g.id, x, y, done, inList, before);
+    }
+    if (done) {
+      gesture.current = null;
+      mark(null);
+    }
+  }
+  return (
+    <div
+      className="deckList"
+      ref={list}
+      onKeyDown={keyboard}
+      onPointerMove={(ev) => move(ev, false)}
+      onPointerUp={(ev) => move(ev, true)}
+      onPointerCancel={() => {
+        gesture.current = null;
+        mark(null);
+        deckTools.cancel();
+      }}
+    >
+      {cards.map((c, i) => {
+        const I = icons[c.icon];
+        return (
+          <button
+            key={c.id}
+            data-card={c.id}
+            className={
+              c.color +
+              (gap === c.id
+                ? " gapBefore"
+                : gap === "end" && i === cards.length - 1
+                  ? " gapAfter"
+                  : "")
+            }
+            aria-pressed={chosen === c.id}
+            onPointerDown={(ev) => {
+              if (ev.button !== 0) return;
+              ev.currentTarget.setPointerCapture(ev.pointerId);
+              pick(c.id);
+              gesture.current = { id: c.id, x: ev.clientX, y: ev.clientY };
+            }}
+            onFocus={() => pick(c.id)}
+            onDoubleClick={() => select([c.id])}
+            onKeyDown={(ev) => {
+              if (ev.key === "Enter") select([c.id]);
+            }}
+          >
+            <I />
+            <span>{c.name || "無題"}</span>
+            <GripVertical />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 export function Inspector({
   items,
   els,
+  deckTools,
+  dropParameter,
   edit,
   patch,
   action,
@@ -269,15 +499,14 @@ export function Inspector({
                 <p>
                   カードをここにドラッグして追加。クリックでドロー、ダブルクリックで回収、振ってシャッフル。
                 </p>
-                {members(els, e).map((c) => (
-                  <button
-                    className="wide"
-                    key={c.id}
-                    onClick={() => select([c.id])}
-                  >
-                    {c.name || "無題"}
-                  </button>
-                ))}
+                <DeckList
+                  cards={members(els, e)}
+                  select={select}
+                  deckTools={deckTools}
+                />
+                <small>
+                  ダブルクリックで編集。ドラッグで並べ替え・場に取り出し。
+                </small>
               </>
             )}
             {!many && e.type === "mat" && (
@@ -341,6 +570,9 @@ export function Inspector({
               ))}
             </div>
           </div>
+          {!many && e.type === "card" && (
+            <Parameters {...{ e, patch, dropParameter }} />
+          )}
           {!many && (
             <>
               <h3>
@@ -360,6 +592,20 @@ export function Inspector({
               </h3>
               <div className="pad">
                 <Rules
+                  options={[e, ...els.filter((a) => a !== e)].flatMap((card) =>
+                    (card.parameters || []).map((p) => ({
+                      key: card.id + ":" + p.id,
+                      ref: { card: card.id, parameter: p.id },
+                      value: p.value,
+                      label:
+                        (card === e ? "このカード" : card.name) +
+                        " / " +
+                        p.name +
+                        " (" +
+                        p.value +
+                        ")",
+                    })),
+                  )}
                   rules={e.rules}
                   targets={els.filter(numeric)}
                   update={patch}

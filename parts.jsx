@@ -90,52 +90,98 @@ export function Num({ value, onChange, min = -99999, max = 99999, ...props }) {
 }
 function Art({ icon }) {
   const Icon = icons[icon];
-  const blade = (
-    <g stroke="#202631" strokeWidth="3" strokeLinejoin="round">
-      <path fill="#fff" d="M-10 12V-35L0-52 10-35V12Z" />
-      <path fill="var(--shade)" stroke="none" d="M0-46V10H8V-34Z" />
-      <path d="M0-32V8" fill="none" strokeWidth="2" />
-      <path fill="var(--tone)" d="M-5 14H5V40H-5Z" />
-      <path d="M-5 25L5 20M-5 34L5 29" strokeWidth="2" />
-      <path fill="white" d="M-21 9H21V18H-21ZM-7 39H7V47H-7Z" />
-    </g>
-  );
   return (
-    <svg viewBox="-90 -63 180 126" className="art">
-      <circle r="50" fill="var(--shade)" opacity=".63" />
-      <g stroke="#252934" fill="white" strokeWidth="2">
-        <path d="M-54-39q1 9 9 10-8 1-9 10-1-9-9-10 8-1 9-10ZM55 6q1 12 11 13-10 1-11 13-1-12-11-13 10-1 11-13Z" />
-        <path d="M-64 10l12-3m-6 14 8-5m101-28 12-6m-9 14h13" />
-      </g>
-      {icon === "sword" ? (
-        <g transform="rotate(42) scale(1.15)">{blade}</g>
-      ) : icon === "swords" ? (
-        [-42, 42].map((a) => (
-          <g key={a} transform={"rotate(" + a + ") scale(1.04)"}>
-            {blade}
-          </g>
-        ))
-      ) : icon === "bolt" ? (
-        <path
-          d="M15-53L-35 8H-4L-14 51 38-13H7Z"
-          fill="white"
-          stroke="#202631"
-          strokeWidth="4"
-          strokeLinejoin="round"
-        />
-      ) : (
-        icon !== "none" && (
-          <Icon
-            x="-38"
-            y="-38"
-            width="76"
-            height="76"
-            fill="white"
-            strokeWidth="1.3"
+    <div className="art">
+      <Icon strokeWidth={1.65} />
+    </div>
+  );
+}
+function Meter({ e, instant }) {
+  const ref = React.useRef(null),
+    last = React.useRef(e.value);
+  React.useLayoutEffect(() => {
+    const from = last.current,
+      to = e.value;
+    last.current = to;
+    const segments = ref.current.querySelectorAll("i div");
+    const step =
+      segments.length > 1 ? Math.min(120, 490 / Math.abs(to - from)) : 180;
+    segments.forEach((el, i) => {
+      el.getAnimations().forEach((anim) => anim.cancel());
+      if (
+        instant ||
+        from === to ||
+        matchMedia("(prefers-reduced-motion: reduce)").matches
+      )
+        return;
+      if (
+        segments.length > 1 &&
+        (i < Math.min(from, to) || i >= Math.max(from, to))
+      )
+        return;
+      const delay =
+        segments.length === 1
+          ? 0
+          : step * (to > from ? i - from : from - i - 1);
+      const pct = (v) =>
+        segments.length === 1
+          ? Math.min(100, (v / e.max) * 100) + "%"
+          : i < v
+            ? "100%"
+            : "0%";
+      el.animate([{ width: pct(from) }, { width: pct(to) }], {
+        duration: step,
+        delay,
+        fill: "backwards",
+        easing: "linear",
+      });
+    });
+  }, [e.value, e.max, instant]);
+  return (
+    <div
+      ref={ref}
+      className="track"
+      role="slider"
+      aria-label={e.name}
+      aria-valuemin={0}
+      aria-valuemax={e.max}
+      aria-valuenow={e.value}
+    >
+      {Array.from({ length: e.max <= 10 ? e.max : 1 }, (_, i) => (
+        <i key={i}>
+          <div
+            style={{
+              width:
+                (e.max <= 10 ? +(e.value > i) : e.value / e.max) * 100 + "%",
+            }}
           />
-        )
-      )}
-    </svg>
+        </i>
+      ))}
+    </div>
+  );
+}
+function DiceFaces({ e, info, symbol }) {
+  const multi = e.mode === "dice" && (e.count > 1 || e.sides === 100);
+  let faces = [e.value];
+  if (multi) {
+    if (info?.value === e.value) faces = info.faces;
+    else if (e.sides === 100)
+      faces = [
+        String(Math.floor((e.value % 100) / 10) * 10).padStart(2, "0"),
+        e.value % 10,
+      ];
+    else faces = Array(e.count).fill("–");
+  }
+  return (
+    <div className={"diceGroup" + (multi ? " multi" : "")} title={info?.detail}>
+      {faces.map((n, i) => (
+        <div key={i} className="dieFace">
+          {symbol}
+          <b>{n}</b>
+        </div>
+      ))}
+      {multi && <strong className="total">= {e.value}</strong>}
+    </div>
   );
 }
 function InlineText({ value, limit, edit, finish }) {
@@ -211,7 +257,17 @@ function BackArt({ icon }) {
     </svg>
   );
 }
-export function Piece({ e, run, count, field, edit, finish, rollInfo }) {
+export function Piece({
+  e,
+  run,
+  count,
+  field,
+  edit,
+  finish,
+  rollInfo,
+  instant,
+  marker,
+}) {
   const Icon = icons[e.icon],
     symbol = e.icon !== "none" && <Icon />;
   const label = (k = "name") =>
@@ -228,8 +284,8 @@ export function Piece({ e, run, count, field, edit, finish, rollInfo }) {
   if (e.type === "token")
     return (
       <>
-        <div className="pin">{symbol}</div>
         {label()}
+        <div className="pin">{symbol}</div>
       </>
     );
   if (e.type === "deck")
@@ -247,6 +303,9 @@ export function Piece({ e, run, count, field, edit, finish, rollInfo }) {
           {symbol}
           {label()} ・ {count} 枚
         </div>
+        {marker != null && (
+          <i className="insertion" style={{ left: marker - 3 }} />
+        )}
         {e.type === "mat" && (
           <div
             className="cells"
@@ -263,10 +322,25 @@ export function Piece({ e, run, count, field, edit, finish, rollInfo }) {
       </>
     );
   if (e.type === "card") {
-    const cost = e.rules[0]?.conditions.find((a) => a.op === ">=");
     return (
       <>
-        {!e.flipped && cost && <b className="cost">{cost.value}</b>}
+        {!e.flipped &&
+          e.parameters
+            ?.filter((p) => p.corner !== "hidden")
+            .map((p) => {
+              const I = icons[p.icon];
+              return (
+                <b
+                  key={p.id}
+                  className={"badge " + p.corner}
+                  title={p.name}
+                  aria-label={p.name + " " + p.value}
+                >
+                  {p.icon !== "none" && <I />}
+                  {p.value}
+                </b>
+              );
+            })}
         {e.icon !== "none" &&
           (e.flipped ? <BackArt icon={e.icon} /> : <Art icon={e.icon} />)}
         <strong>{label()}</strong>
@@ -289,35 +363,13 @@ export function Piece({ e, run, count, field, edit, finish, rollInfo }) {
             <Tool title="増やす" icon={ChevronRight} onClick={() => run(1)} />
           </div>
         </div>
-        <div
-          className="track"
-          role="slider"
-          aria-label={e.name}
-          aria-valuemin={0}
-          aria-valuemax={e.max}
-          aria-valuenow={e.value}
-        >
-          {Array.from({ length: e.max <= 10 ? e.max : 1 }, (_, i) => (
-            <i key={i}>
-              <div
-                style={{
-                  width:
-                    (e.max <= 10 ? +(e.value > i) : e.value / e.max) * 100 +
-                    "%",
-                }}
-              />
-            </i>
-          ))}
-        </div>
+        <Meter e={e} instant={instant} />
       </>
     );
   if (e.type === "die")
     return (
       <>
-        <div className="dieFace" title={rollInfo?.detail}>
-          {symbol}
-          <b>{e.value}</b>
-        </div>
+        <DiceFaces e={e} info={rollInfo} symbol={symbol} />
         <div className="dieText">
           {label()}
           <small>
@@ -325,11 +377,6 @@ export function Piece({ e, run, count, field, edit, finish, rollInfo }) {
               ? e.count + "d" + e.sides
               : (e.min ?? 1) + " 〜 " + e.max}
           </small>
-          {rollInfo && e.mode === "dice" && (
-            <small title={rollInfo.detail}>
-              {rollInfo.detail.split(" ・ ").at(-1)}
-            </small>
-          )}
         </div>
       </>
     );
@@ -340,7 +387,7 @@ export function Piece({ e, run, count, field, edit, finish, rollInfo }) {
     </>
   );
 }
-export function Rules({ rules, targets, update, copyRule }) {
+export function Rules({ rules, targets, update, copyRule, options }) {
   const set = (fn) => {
     const copy = structuredClone(rules);
     fn(copy);
@@ -373,7 +420,12 @@ export function Rules({ rules, targets, update, copyRule }) {
           const edit = (patch) =>
             set((d) => Object.assign(d[i][key][j], patch));
           return (
-            <div className="row" key={j}>
+            <div
+              className={
+                "row" + (typeof a.value === "object" ? " byParam" : "")
+              }
+              key={j}
+            >
               <select
                 aria-label="対象"
                 value={a.target}
@@ -399,11 +451,48 @@ export function Rules({ rules, targets, update, copyRule }) {
                   </option>
                 ))}
               </select>
-              <Num
-                aria-label="数値"
-                value={a.value}
-                onChange={(value) => edit({ value })}
-              />
+              <div className="operand">
+                {typeof a.value === "number" && (
+                  <Num
+                    aria-label="数値"
+                    value={a.value}
+                    onChange={(value) => edit({ value })}
+                  />
+                )}
+                {options.length > 0 && (
+                  <select
+                    aria-label="数値またはパラメータ"
+                    title="数値またはパラメータ"
+                    className={typeof a.value === "number" ? "chooseRef" : ""}
+                    value={
+                      typeof a.value === "number"
+                        ? ""
+                        : a.value.card + ":" + a.value.parameter
+                    }
+                    onChange={(ev) => {
+                      const selected = options.find(
+                        (o) => o.key === ev.target.value,
+                      );
+                      edit({
+                        value: selected
+                          ? selected.ref
+                          : (options.find(
+                              (o) =>
+                                o.ref.card === a.value.card &&
+                                o.ref.parameter === a.value.parameter,
+                            )?.value ?? 0),
+                      });
+                    }}
+                  >
+                    <option value="">数値</option>
+                    {options.map((o) => (
+                      <option key={o.key} value={o.key}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
               <Tool
                 title="行を削除"
                 icon={X}

@@ -1,0 +1,372 @@
+/* Shared surface and ink for pieces and inspector rows */
+.blue {
+  --tone: #3965df;
+  --tint: #b5d0ff;
+  --shade: #82affb;
+}
+.red {
+  --tone: #dc5045;
+  --tint: #ffc1b4;
+  --shade: #ff9985;
+}
+.yellow {
+  --tone: #ce8104;
+  --tint: #ffdf84;
+  --shade: #f8c14e;
+}
+.green {
+  --tone: #148868;
+  --tint: #9be4c9;
+  --shade: #72d5ad;
+}
+.violet {
+  --tone: #8255d2;
+  --tint: #d9c1ff;
+  --shade: #bf9af6;
+}
+.gray {
+  --tone: #58657e;
+  --tint: #cdd5e3;
+  --shade: #aebace;
+}
+.dark .blue {
+  --tone: #719aff;
+}
+.dark .red {
+  --tone: #ff847b;
+}
+.dark .green {
+  --tone: #52dcac;
+}
+.dark .yellow {
+  --tone: #ffc246;
+}
+.dark .violet {
+  --tone: #c097ff;
+}
+.dark .gray {
+  --tone: #a6b4ce;
+}
+.dark :is(.piece, .deckList button) {
+  --tint: color-mix(in srgb, var(--tone) 45%, #101628);
+  --shade: color-mix(in srgb, var(--tone) 64%, #141b29);
+  color: #fff;
+}
+.frame .piece:is(.counter, .card, .button, .die),
+.deckList button {
+  border-color: color-mix(in srgb, var(--tone) 78%, transparent);
+}
+.frame .piece:is(.mat, .hand) {
+  background: color-mix(in srgb, var(--tone) 18%, transparent);
+  border: 2px dashed var(--tone);
+}
+.dark .frame .piece:is(.mat, .hand) {
+  background: color-mix(in srgb, var(--tone) 24%, transparent);
+}
+.cells i {
+  opacity: 0.82;
+  border-width: 2px;
+}
+.dark .button.gray {
+  background: #515e78;
+}
+.frame .piece.text {
+  color: color-mix(in srgb, var(--tone) 70%, #141b28);
+}
+.dark .frame .piece.text {
+  color: color-mix(in srgb, var(--tone) 73%, white);
+}
+.frame.inHand:hover {
+  z-index: 27000 !important;
+}
+.frame.returning {
+  z-index: 28000 !important;
+}
+.marquee {
+  z-index: 32000;
+}
+.frame .art {
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--tone) 19%, transparent);
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  flex: none;
+}
+.frame .art > svg {
+  width: 68px;
+  height: 68px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.65;
+}
+.frame .counterName svg,
+.frame .pin svg,
+.frame .dieFace svg,
+.frame .backArt svg {
+  color: inherit;
+  stroke: currentColor;
+  fill: none;
+}
+.frame .pin svg {
+  color: #162032;
+}
+.frame .pin:has(svg):after {
+  background: radial-gradient(circle at 35% 30%, white, var(--tone) 92%);
+}
+.frame .counter .stepper button {
+  color: inherit;
+}
+.frame .card .backArt {
+  color: currentColor;
+}
+.frame .token {
+  gap: 6px;
+  overflow: visible;
+}
+.token [data-field],
+.token .inline {
+  color: var(--ink);
+  background: var(--tint);
+  padding: 4px 10px;
+  border: 1px solid var(--tone);
+  border-radius: 8px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.token:before {
+  top: calc(50% + 44px);
+}
+.frame .track div {
+  transition: none;
+}
+.badge {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 15px;
+  height: 29px;
+  border-radius: 10px;
+  min-width: 29px;
+  padding: 0 7px;
+  background: #ffffffc9;
+  color: #192334;
+  box-shadow: 0 1px 3px #12142118;
+}
+.badge svg {
+  width: 15px;
+  height: 15px;
+}
+.dark .badge {
+  background: #10182ccc;
+  color: white;
+}
+.tl,
+.tr {
+  top: 9px;
+}
+.bl,
+.br {
+  bottom: 9px;
+}
+.tl,
+.bl {
+  left: 9px;
+}
+.tr,
+.br {
+  right: 9px;
+}
+.card .art {
+  margin: 0 0 3px;
+}
+.frame .card:has(.badge) {
+  padding: 39px 11px;
+  gap: 4px;
+}
+.params {
+  padding: 2px 16px 12px;
+}
+.params section {
+  padding: 11px 0;
+  border-bottom: 1px solid var(--line);
+}
+.params label {
+  margin: 6px 0 0;
+  justify-content: space-between;
+}
+.params select {
+  width: 95px;
+  height: 30px;
+  padding: 3px;
+}
+.paramFields {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 66px 26px;
+  gap: 5px;
+  align-items: center;
+}
+.paramFields input {
+  padding: 5px;
+}
+.params .symbols {
+  margin-top: 6px;
+}
+.row {
+  grid-template-columns: minmax(68px, 1fr) 44px 78px 18px;
+}
+.operand {
+  display: flex;
+  gap: 3px;
+  min-width: 0;
+}
+.row .chooseRef {
+  width: 23px;
+  flex: none;
+  color: var(--ink);
+  font-size: 0;
+  cursor: pointer;
+}
+.row .chooseRef option {
+  font-size: 13px;
+}
+.byParam {
+  grid-template-columns: minmax(0, 1fr) 52px 22px;
+}
+.byParam .operand {
+  grid-row: 2;
+  grid-column: 1/3;
+}
+.byParam .operand select {
+  padding: 0 8px;
+  color: var(--accent);
+  border-color: #aabbf7;
+  background: #f1f4ff;
+}
+.dark .byParam .operand select {
+  background: #374567;
+  color: #e4ecff;
+}
+.byParam button {
+  grid-column: 3;
+  grid-row: 1;
+}
+.deckList {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.deckList button {
+  width: 100%;
+  background: var(--tint);
+  justify-content: flex-start;
+  min-width: 0;
+  border: 1px solid var(--tone);
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  height: 37px;
+}
+.deckList button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  flex: 1;
+}
+.deckList button svg:last-child {
+  opacity: 0.6;
+}
+.deckList button:hover {
+  background: var(--shade);
+}
+.deckList button[aria-pressed="true"] {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.deckList .gapBefore {
+  box-shadow: 0 -5px var(--accent);
+}
+.deckList .gapAfter {
+  box-shadow: 0 5px var(--accent);
+}
+.insertion {
+  position: absolute;
+  width: 5px;
+  top: 24px;
+  bottom: 4px;
+  background: #435dff;
+  border-radius: 5px;
+  box-shadow: 0 0 0 2px white;
+}
+.frame .die {
+  flex-direction: column-reverse;
+  gap: 5px;
+  padding: 5px;
+  justify-content: center;
+}
+.die .dieText {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.diceGroup {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.diceGroup .dieFace {
+  padding: 6px;
+  gap: 4px;
+  font-size: 18px;
+}
+.diceGroup.multi .dieFace svg {
+  width: 16px;
+  height: 16px;
+}
+.total {
+  font-size: 17px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.diceGroup .rolling {
+  background: none;
+}
+.caption {
+  transform-origin: left top;
+  transform: scale(var(--label-scale, 1));
+}
+.frame.moving.inHand:hover {
+  z-index: 30000 !important;
+}
+.frame .art > svg,
+.frame .counterName svg,
+.frame .pin svg,
+.frame .dieFace svg {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.diceGroup .dieFace {
+  white-space: nowrap;
+  min-width: 44px;
+}
+.dark .frame .piece.deck {
+  box-shadow:
+    0 4px #41485b,
+    0 5px var(--tone),
+    0 9px #41485b,
+    0 10px var(--tone),
+    0 15px 10px #0a10244a;
+}
+.dark .piece.deck .packet {
+  border-color: var(--shade);
+}
+.frame .insertion {
+  top: 7px;
+  bottom: 4px;
+}

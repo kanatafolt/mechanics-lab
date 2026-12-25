@@ -15,10 +15,16 @@ export const face = (e) =>
   e.type === "card" && e.flipped
     ? { ...e, name: "", text: "", icon: "star", color: "violet", ...e.back }
     : e;
-export const dimensions = (e) => [
-  e.w ?? sizes[e.type][0],
-  e.h ?? sizes[e.type][1],
-];
+export function naturalSize(e) {
+  if (e.type !== "die" || e.mode !== "dice" || e.count <= 2)
+    return sizes[e.type];
+  const rows = Math.ceil(e.count / 4);
+  return [Math.min(4, e.count) * 65 + 72, 82 + rows * 44 - 44];
+}
+export function dimensions(e) {
+  const [w, h] = naturalSize(e);
+  return [e.w ?? w, e.h ?? h];
+}
 export const extent = (e) =>
   e.angle % 180 ? dimensions(e).reverse() : dimensions(e);
 export const inside = (x, y, e) =>
@@ -113,6 +119,8 @@ export function attach(els, ids, x, y, explicit) {
   const cards = els.filter(
     (e) => e.type === "card" && ids.includes(e.id) && !ids.includes(e.zone),
   );
+  const insertion =
+    z?.type === "hand" && !explicit ? handInsertion(els, z, ids, x, y) : null;
   for (const [i, c] of cards.entries()) {
     delete c.zone;
     delete c.slot;
@@ -133,6 +141,12 @@ export function attach(els, ids, x, y, explicit) {
     els.splice(els.indexOf(c), 1);
     els.push(c);
   }
+  if (insertion?.before)
+    reorder(
+      els,
+      cards.map((c) => c.id),
+      insertion.before,
+    );
   return layout(els);
 }
 export function deckAction(els, z, action) {
@@ -232,15 +246,89 @@ export function duplicateGroup(els, ids, names, uid) {
       e.name = base + " " + n;
       used.add(e.name);
     }
+    const original = els.find((c) => c.id === e.id);
     e.id = map.get(e.id);
-    e.zone = map.get(e.zone);
+    e.zone = map.get(e.zone) || e.zone;
     e.owner = map.get(e.owner) || e.owner;
     e.hand = map.get(e.hand) || e.hand;
     for (const r of e.rules)
-      for (const a of [...r.conditions, ...r.effects])
+      for (const a of [...r.conditions, ...r.effects]) {
         a.target = map.get(a.target) || a.target;
+        if (a.value.card && map.has(a.value.card))
+          a.value.card = map.get(a.value.card);
+      }
+    if (e.zone && e.zone === original.zone) {
+      els.splice(els.indexOf(original) + 1, 0, e);
+      continue;
+    }
     els.push(place(e, e.x + 32, e.y + 32));
   }
   layout(els);
   return ids.map((id) => map.get(id)).filter(Boolean);
+}
+
+// Use the same array order for rendering and serializing stacks.
+export function reorder(els, ids, before) {
+  const moved = ids.map((id) => els.find((e) => e.id === id)).filter(Boolean);
+  const rest = els.filter((e) => !ids.includes(e.id));
+  const i = rest.findIndex((e) => e.id === before);
+  rest.splice(i < 0 ? rest.length : i, 0, ...moved);
+  els.splice(0, els.length, ...rest);
+}
+export function tidy(els, z, colors, icons) {
+  const cards = members(els, z);
+  const priority = (keys, k) => keys.indexOf(k);
+  cards.sort(
+    (a, b) =>
+      priority(colors, a.color) - priority(colors, b.color) ||
+      priority(icons, a.icon) - priority(icons, b.icon) ||
+      a.name.localeCompare(b.name, "ja", { numeric: true }),
+  );
+  let i = 0;
+  els.forEach((e, j) => {
+    if (e.zone === z.id) els[j] = cards[i++];
+  });
+  layout(els);
+}
+export function handInsertion(els, z, ids, x, y) {
+  const [u] = localPoint(z, x, y);
+  const cards = members(els, z).filter((c) => !ids.includes(c.id));
+  const spans = cards.map((c) => {
+    const [w, h] = extent(c),
+      width = extent(c)[z.angle % 180 ? 1 : 0];
+    const mid = localPoint(z, c.x + w / 2, c.y + h / 2)[0];
+    return { start: mid - width / 2, end: mid + width / 2 };
+  });
+  const index = spans.findIndex(
+    ({ start, end }, i) =>
+      u < (start + Math.min(end, spans[i + 1]?.start ?? end)) / 2,
+  );
+  return {
+    zone: z.id,
+    before: cards[index]?.id,
+    left: spans[index]?.start ?? spans.at(-1)?.end ?? 12,
+  };
+}
+export function layerOrder(els) {
+  const matIds = new Set(els.filter((e) => e.type === "mat").map((e) => e.id));
+  const roots = new Map(els.map((e, i) => [e.id, 300 + 160 * i]));
+  const depth = new Map(),
+    order = new Map();
+  for (const [i, e] of els.entries()) {
+    if (matIds.has(e.zone)) {
+      const k = e.zone + ":" + e.slot;
+      const n = (depth.get(k) || 0) + 1;
+      depth.set(k, n);
+      order.set(e.id, 10 + n);
+    } else
+      order.set(
+        e.id,
+        e.type === "mat"
+          ? 1
+          : e.zone
+            ? roots.get(e.zone) + 1 + i
+            : roots.get(e.id),
+      );
+  }
+  return order;
 }

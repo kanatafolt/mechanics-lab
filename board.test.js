@@ -13,7 +13,7 @@ import {
 import { parse } from "./engine.js";
 import sample from "./sample.json" with { type: "json" };
 const piece = (id, type, x = 0) => ({
-  ...structuredClone(sample.elements[3]),
+  ...structuredClone(sample.elements[0]),
   id,
   type,
   x,
@@ -92,7 +92,7 @@ test("align rotated cards and constrain full bounds", () => {
   assert.equal(a.y, 3216);
 });
 test("read v1 and reject dangling deck references", () => {
-  assert.equal(parse(JSON.stringify({ ...sample, version: 1 })).version, 2);
+  assert.equal(parse(JSON.stringify({ ...sample, version: 1 })).version, 3);
   assert.throws(() =>
     parse(
       JSON.stringify({
@@ -137,4 +137,63 @@ test("copy grouped cards once and retain deck membership", () => {
   const [single] = copy(["b"]);
   assert.equal(get(single).owner, "deck");
   assert.equal(get(single).name, "カード 6");
+});
+import { layerOrder, reorder, tidy, members } from "./board.js";
+test("mat depth is counted separately for each cell and loose pieces always appear above", () => {
+  const mat = piece("m", "mat"),
+    token = piece("t", "token");
+  const els = [
+    token,
+    mat,
+    ...["a", "b", "c"].map((id, i) => ({
+      ...piece(id, "card"),
+      zone: "m",
+      slot: i === 2 ? 1 : 0,
+    })),
+  ];
+  const order = layerOrder(els);
+  assert.equal(order.get("a"), order.get("c"));
+  assert.ok(
+    order.get("m") < order.get("a") &&
+      order.get("b") > order.get("c") &&
+      order.get("t") > order.get("b"),
+  );
+});
+test("copy in place and keep parameter links internal", () => {
+  const d = structuredClone(sample);
+  const mat = piece("m", "mat");
+  d.elements.push(mat);
+  attach(d.elements, ["hit"], 65, 60);
+  duplicateGroup(d.elements, ["hit"], { card: ["カード"] }, () => "clone");
+  const copy = d.elements.find((e) => e.id === "clone");
+  assert.equal(copy.zone, "m");
+  assert.equal(copy.slot, 0);
+  assert.equal(copy.rules[0].conditions[0].value.card, "clone");
+  assert.doesNotThrow(() => parse(JSON.stringify(d)));
+});
+test("hand insertion and color, icon, name sort", () => {
+  const hand = piece("h", "hand");
+  const els = [
+    hand,
+    ...["a", "b", "c", "d"].map((id, i) => ({
+      ...piece(id, "card"),
+      name: id,
+      zone: "h",
+      color: i === 0 ? "red" : "blue",
+      icon: i === 1 ? "star" : "heart",
+    })),
+  ];
+  layout(els);
+  const order = () =>
+    members(els, hand)
+      .map((e) => e.id)
+      .join("");
+  attach(els, ["d"], 13, 40);
+  assert.equal(order(), "dabc");
+  reorder(els, ["a"], "c");
+  assert.equal(order(), "dbac");
+  tidy(els, hand, ["blue", "red"], ["heart", "star"]);
+  assert.equal(order(), "cdba");
+  duplicateGroup(els, ["d"], { card: ["カード"] }, () => "e");
+  assert.equal(order(), "cdeba");
 });

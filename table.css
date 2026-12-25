@@ -37,10 +37,6 @@
 .frame:has(.deck) {
   z-index: 3;
 }
-.frame.inHand:hover,
-.frame:has(.inline) {
-  z-index: 6;
-}
 .inHand:hover .lift {
   translate: 0 -18px;
 }
@@ -636,24 +632,12 @@ kbd {
 }
 .dark .deck b,
 .dark .stepper button,
-.dark .dieFace,
-.dark .cost {
+.dark .dieFace {
   background: #19202e;
   color: white;
 }
 .dark .track i {
   background: #ffffff20;
-}
-.dark .art path[stroke="#202631"],
-.dark .art g[stroke="#202631"] {
-  stroke: #222838;
-}
-.dark .art path[fill="#fff"],
-.dark .art path[fill="white"] {
-  fill: #d5dfef;
-}
-.dark .card.back .backArt {
-  color: color-mix(in srgb, var(--tone) 65%, white);
 }
 .dark .pin {
   --tint: color-mix(in srgb, var(--tone) 50%, white);
