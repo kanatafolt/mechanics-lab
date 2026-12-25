@@ -1,0 +1,286 @@
+{
+  "version": 1,
+  "id": "combo",
+  "name": "コンボバトル",
+  "elements": [
+    {
+      "id": "ap",
+      "type": "counter",
+      "x": 482,
+      "y": 290,
+      "name": "行動ポイント",
+      "color": "blue",
+      "icon": "bolt",
+      "value": 5,
+      "max": 5,
+      "text": "",
+      "rules": []
+    },
+    {
+      "id": "hp",
+      "type": "counter",
+      "x": 708,
+      "y": 290,
+      "name": "敵の HP",
+      "color": "red",
+      "icon": "heart",
+      "value": 20,
+      "max": 20,
+      "text": "",
+      "rules": []
+    },
+    {
+      "id": "combo",
+      "type": "counter",
+      "x": 934,
+      "y": 290,
+      "name": "コンボ",
+      "color": "yellow",
+      "icon": "flame",
+      "value": 0,
+      "max": 3,
+      "text": "",
+      "rules": []
+    },
+    {
+      "id": "hit",
+      "type": "card",
+      "x": 482,
+      "y": 444,
+      "name": "攻撃",
+      "color": "blue",
+      "icon": "sword",
+      "value": 0,
+      "max": 10,
+      "text": "敵に 3 ダメージ",
+      "rules": [
+        {
+          "conditions": [
+            {
+              "target": "ap",
+              "op": ">=",
+              "value": 1
+            },
+            {
+              "target": "hp",
+              "op": ">",
+              "value": 0
+            }
+          ],
+          "effects": [
+            {
+              "target": "ap",
+              "op": "-",
+              "value": 1
+            },
+            {
+              "target": "hp",
+              "op": "-",
+              "value": 3
+            },
+            {
+              "target": "combo",
+              "op": "+",
+              "value": 1
+            }
+          ]
+        },
+        {
+          "conditions": [
+            {
+              "target": "combo",
+              "op": ">=",
+              "value": 3
+            }
+          ],
+          "effects": [
+            {
+              "target": "hp",
+              "op": "-",
+              "value": 4
+            },
+            {
+              "target": "combo",
+              "op": "=",
+              "value": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "double",
+      "type": "card",
+      "x": 708,
+      "y": 444,
+      "name": "連撃",
+      "color": "red",
+      "icon": "swords",
+      "value": 0,
+      "max": 10,
+      "text": "敵に 7 ダメージ",
+      "rules": [
+        {
+          "conditions": [
+            {
+              "target": "ap",
+              "op": ">=",
+              "value": 2
+            },
+            {
+              "target": "hp",
+              "op": ">",
+              "value": 0
+            }
+          ],
+          "effects": [
+            {
+              "target": "ap",
+              "op": "-",
+              "value": 2
+            },
+            {
+              "target": "hp",
+              "op": "-",
+              "value": 7
+            },
+            {
+              "target": "combo",
+              "op": "+",
+              "value": 1
+            }
+          ]
+        },
+        {
+          "conditions": [
+            {
+              "target": "combo",
+              "op": ">=",
+              "value": 3
+            }
+          ],
+          "effects": [
+            {
+              "target": "hp",
+              "op": "-",
+              "value": 4
+            },
+            {
+              "target": "combo",
+              "op": "=",
+              "value": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "heavy",
+      "type": "card",
+      "x": 934,
+      "y": 444,
+      "name": "強打",
+      "color": "yellow",
+      "icon": "bolt",
+      "value": 0,
+      "max": 10,
+      "text": "敵に 10 ダメージ",
+      "rules": [
+        {
+          "conditions": [
+            {
+              "target": "ap",
+              "op": ">=",
+              "value": 3
+            },
+            {
+              "target": "hp",
+              "op": ">",
+              "value": 0
+            }
+          ],
+          "effects": [
+            {
+              "target": "ap",
+              "op": "-",
+              "value": 3
+            },
+            {
+              "target": "hp",
+              "op": "-",
+              "value": 10
+            },
+            {
+              "target": "combo",
+              "op": "+",
+              "value": 1
+            }
+          ]
+        },
+        {
+          "conditions": [
+            {
+              "target": "combo",
+              "op": ">=",
+              "value": 3
+            }
+          ],
+          "effects": [
+            {
+              "target": "hp",
+              "op": "-",
+              "value": 4
+            },
+            {
+              "target": "combo",
+              "op": "=",
+              "value": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hint",
+      "type": "text",
+      "x": 482,
+      "y": 742,
+      "name": "コンボ 3 回で追加 4 ダメージ",
+      "color": "gray",
+      "icon": "star",
+      "value": 0,
+      "max": 10,
+      "text": "",
+      "rules": []
+    },
+    {
+      "id": "end",
+      "type": "button",
+      "x": 934,
+      "y": 742,
+      "name": "ターン終了",
+      "color": "gray",
+      "icon": "cycle",
+      "value": 0,
+      "max": 10,
+      "text": "",
+      "rules": [
+        {
+          "conditions": [],
+          "effects": [
+            {
+              "target": "ap",
+              "op": "=",
+              "value": 5
+            },
+            {
+              "target": "combo",
+              "op": "=",
+              "value": 0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
