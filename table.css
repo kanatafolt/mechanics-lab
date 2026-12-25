@@ -74,37 +74,14 @@
 .picked [data-field] {
   cursor: text;
 }
-.picked svg {
-  cursor: pointer;
-}
 .playing .picked [data-field] {
   cursor: pointer;
-}
-.inline {
-  max-width: 100%;
-  background: #fff;
-  color: #202631;
-  text-align: center;
 }
 .card.noIcon {
   justify-content: center;
 }
 .card.noIcon strong {
   max-height: 125px;
-}
-.card.back:after {
-  content: "裏";
-  font-size: 12px;
-  color: #545868;
-  position: absolute;
-  left: 14px;
-  top: 12px;
-}
-.card strong:has(input),
-.card small:has(input),
-.counterName:has(input) {
-  overflow: visible;
-  max-height: none;
 }
 .hand,
 .mat {
@@ -301,13 +278,6 @@
   background-image: radial-gradient(#404758 0.85px, transparent 1px);
   border-color: #525c73;
 }
-.dark .piece:not(.text, .counter, .button.gray, .mat, .hand) {
-  color: #212636;
-}
-.dark .counter {
-  background: #282e3a;
-  border-color: #424958;
-}
 .dark .track i {
   background: #484e5e;
 }
@@ -379,4 +349,353 @@
 }
 .dark .button.gray {
   border: 1px solid #697285;
+}
+.quick {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  gap: 1px;
+  padding: 3px;
+  border-radius: 9px;
+  background: white;
+  border: 1px solid var(--line);
+  box-shadow: 0 3px 10px #1821371f;
+}
+.quick button {
+  width: 32px;
+  height: 30px;
+}
+.quick i {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+.quick button:last-child:not(:first-child) {
+  border-left: 1px solid var(--line);
+  border-radius: 0 6px 6px 0;
+}
+.dark .quick {
+  background: #282e3a;
+}
+.keys .line {
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+kbd {
+  font: 600 12px system-ui;
+  padding: 4px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  box-shadow: 0 1px var(--line);
+}
+.inline {
+  outline: none;
+  cursor: text;
+  user-select: text;
+  min-width: 1ch;
+  display: inline-block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  caret-color: currentColor;
+}
+.inline::selection {
+  background: #647af750;
+}
+.frame .piece:not(.token, .deck) {
+  overflow: hidden;
+}
+.frame .piece svg {
+  flex-shrink: 0;
+}
+.frame .card {
+  justify-content: center;
+}
+.frame .card .art {
+  margin: 0 0 10px;
+}
+.card.back {
+  border: 4px double var(--tone);
+  background:
+    repeating-linear-gradient(
+      45deg,
+      transparent 0 6px,
+      color-mix(in srgb, var(--tone) 9%, transparent) 6px 7px
+    ),
+    var(--tint);
+}
+.card.back .backArt {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: 126px;
+  height: 126px;
+  color: var(--tone);
+}
+.card.back:not(.noIcon) strong,
+.card.back:not(.noIcon) small {
+  position: absolute;
+  inset: auto 10px 30px;
+}
+.card.back:not(.noIcon) small {
+  bottom: 10px;
+}
+.frame.returning {
+  z-index: 8;
+  pointer-events: none;
+}
+.frame .counter {
+  background: var(--tint);
+  border-color: color-mix(in srgb, var(--tone) 48%, white);
+  padding: 13px 16px;
+  gap: 6px;
+}
+.counter .score {
+  position: relative;
+  align-items: baseline;
+  flex: none;
+  height: 37px;
+}
+.counter .score span {
+  color: inherit;
+  opacity: 0.72;
+}
+.counter .stepper {
+  display: flex;
+  gap: 3px;
+  align-self: center;
+  margin-left: auto;
+}
+.stepper button {
+  background: #ffffff8a;
+  border-color: #1112;
+  width: 24px;
+}
+.stepper button:hover {
+  background: #fff;
+}
+.track {
+  padding: 6px 0;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.track i,
+.dark .track i {
+  background: #ffffff8a;
+}
+.track div {
+  transition: width 0.18s ease-out;
+}
+.counter .counterName {
+  min-height: 20px;
+}
+.frame .token {
+  background: none;
+  box-shadow: none;
+  border: none;
+  flex-direction: column;
+  gap: 2px;
+  justify-content: center;
+  isolation: isolate;
+}
+.pin {
+  position: relative;
+  width: 60px;
+  height: 78px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  filter: drop-shadow(0px 3px 2px #15223935);
+}
+.pin:before,
+.pin:after {
+  content: "";
+  position: absolute;
+}
+.pin:before {
+  width: 52px;
+  height: 47px;
+  bottom: 3px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--tone), black 28%),
+    var(--tone) 22%,
+    var(--tint) 35%,
+    var(--tone) 64%,
+    color-mix(in srgb, var(--tone), black 30%)
+  );
+  clip-path: polygon(
+    27% 0,
+    73% 0,
+    77% 42%,
+    100% 90%,
+    100% 100%,
+    0 100%,
+    0 90%,
+    23% 42%
+  );
+  border-radius: 30% 30% 50% 50% / 12% 12% 23% 23%;
+  box-shadow: inset 0 -5px 2px #10152827;
+}
+.pin:after {
+  width: 46px;
+  height: 46px;
+  top: 0;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 32% 21%, #fff9, transparent 19%),
+    radial-gradient(
+      circle at 35% 30%,
+      var(--tint),
+      var(--tone) 54%,
+      color-mix(in srgb, var(--tone), black 35%) 88%
+    );
+  box-shadow:
+    inset -2px -3px 5px #15182c18,
+    0 3px 4px #14151b35;
+}
+.pin svg {
+  z-index: 1;
+  position: absolute;
+  top: 16px;
+  color: white;
+}
+.token:before {
+  content: "";
+  position: absolute;
+  width: 54px;
+  height: 15px;
+  top: calc(50% + 18px);
+  border-radius: 50%;
+  background: #10131f40;
+  filter: blur(2px);
+  z-index: -1;
+}
+.frame.moving:has(.token) {
+  opacity: 1;
+}
+.moving .token .pin {
+  translate: 0 -13px;
+}
+.moving .token:before {
+  scale: 1.16;
+  filter: blur(4px);
+}
+.token [data-field] {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.frame .die {
+  padding: 8px 12px;
+  gap: 12px;
+}
+.dieFace {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: #ffffffb0;
+  padding: 8px;
+  border-radius: 9px;
+  box-shadow: 0 3px 0 #18223024;
+  font-size: 21px;
+  font-variant-numeric: tabular-nums;
+}
+.dieFace svg {
+  width: 22px;
+  height: 22px;
+  color: var(--tone);
+}
+.dieText {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+  font-size: 14px;
+}
+.dieText small {
+  font: 12px system-ui;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dark .piece {
+  --tint: color-mix(in srgb, var(--tone) 26%, #131822);
+  --shade: color-mix(in srgb, var(--tone) 52%, #171b26);
+  color: #f2f5fa;
+  border-color: var(--shade);
+}
+.dark .piece.text {
+  color: color-mix(in srgb, var(--tone) 62%, white);
+}
+.dark .piece.deck,
+.dark .piece.counter {
+  border-color: var(--shade);
+}
+.dark .deck b,
+.dark .stepper button,
+.dark .dieFace,
+.dark .cost {
+  background: #19202e;
+  color: white;
+}
+.dark .track i {
+  background: #ffffff20;
+}
+.dark .art path[stroke="#202631"],
+.dark .art g[stroke="#202631"] {
+  stroke: #222838;
+}
+.dark .art path[fill="#fff"],
+.dark .art path[fill="white"] {
+  fill: #d5dfef;
+}
+.dark .card.back .backArt {
+  color: color-mix(in srgb, var(--tone) 65%, white);
+}
+.dark .pin {
+  --tint: color-mix(in srgb, var(--tone) 50%, white);
+}
+@media (max-width: 500px) {
+  header {
+    gap: 1px;
+  }
+  header button {
+    padding: 0 5px;
+  }
+  header .project {
+    max-width: 18vw;
+  }
+  header .outline,
+  header .primary {
+    padding: 0 5px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .track div {
+    transition: none;
+  }
+}
+.dieFace {
+  position: relative;
+}
+.dieFace:has(.rolling) b {
+  visibility: hidden;
+}
+.rolling {
+  position: absolute;
+  right: 7px;
+  background: inherit;
+  border-radius: 4px;
+}
+@media (max-width: 420px) {
+  .brand,
+  header img {
+    display: none;
+  }
+  header .project {
+    max-width: 19vw;
+  }
 }

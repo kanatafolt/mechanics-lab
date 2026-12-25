@@ -20,7 +20,8 @@ import {
   Star,
   Ban,
   Plus,
-  Minus,
+  ChevronLeft,
+  ChevronRight,
   Trash2,
   X,
   ArrowDown,
@@ -65,16 +66,24 @@ export function Tool({ title, icon: I, ...props }) {
   );
 }
 export function Num({ value, onChange, min = -99999, max = 99999, ...props }) {
+  const [draft, setDraft] = React.useState(null);
   return (
     <input
       type="number"
       {...props}
       min={min}
       max={max}
-      value={value}
-      onChange={(ev) =>
-        onChange(Math.min(max, Math.max(min, Math.trunc(+ev.target.value))))
-      }
+      value={draft ?? value}
+      onBlur={() => setDraft(null)}
+      onKeyDown={(ev) => {
+        if (ev.key === "Enter") ev.currentTarget.blur();
+      }}
+      onChange={(ev) => {
+        const text = ev.target.value;
+        setDraft(text);
+        if (text !== "")
+          onChange(Math.min(max, Math.max(min, Math.trunc(+text))));
+      }}
       onFocus={(ev) => ev.target.select()}
     />
   );
@@ -129,29 +138,99 @@ function Art({ icon }) {
     </svg>
   );
 }
-export function Piece({ e, run, active, count, field, edit, finish }) {
+function InlineText({ value, limit, edit, finish }) {
+  const ref = React.useRef(null);
+  React.useLayoutEffect(() => {
+    const node = ref.current;
+    node.textContent = value;
+    node.focus();
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }, []);
+  return (
+    <span
+      ref={ref}
+      role="textbox"
+      className="inline"
+      contentEditable="plaintext-only"
+      onBlur={finish}
+      onInput={(ev) => {
+        const el = ev.currentTarget;
+        const text = Array.from(el.textContent.replace(/[\r\n]/g, " "))
+          .slice(0, limit)
+          .join("");
+        if (text !== el.textContent) {
+          el.textContent = text;
+          window.getSelection().collapse(el, el.childNodes.length);
+        }
+        edit(text);
+      }}
+      onKeyDown={(ev) => {
+        ev.stopPropagation();
+        if (
+          !ev.nativeEvent.isComposing &&
+          ["Enter", "Escape"].includes(ev.key)
+        ) {
+          ev.preventDefault();
+          finish();
+        }
+      }}
+    />
+  );
+}
+function BackArt({ icon }) {
+  const I = icons[icon];
+  return (
+    <svg viewBox="-60 -60 120 120" className="backArt" aria-hidden="true">
+      <g stroke="currentColor" fill="none" strokeWidth="1.6">
+        {[0, 30, 60].map((a) => (
+          <rect
+            key={a}
+            transform={"rotate(" + a + ")"}
+            x="-38"
+            y="-38"
+            width="76"
+            height="76"
+            rx="9"
+          />
+        ))}
+        <circle r="30" />
+        {[0, 90, 180, 270].map((a) => (
+          <path
+            key={a}
+            transform={"rotate(" + a + ")"}
+            d="M0 -43l4 5-4 5-4-5Z"
+            fill="currentColor"
+          />
+        ))}
+      </g>
+      <I x="-18" y="-18" width="36" height="36" strokeWidth="1.6" />
+    </svg>
+  );
+}
+export function Piece({ e, run, count, field, edit, finish, rollInfo }) {
   const Icon = icons[e.icon],
     symbol = e.icon !== "none" && <Icon />;
   const label = (k = "name") =>
     field === k ? (
-      <input
-        className="inline"
-        autoFocus
-        onFocus={(ev) => ev.target.select()}
-        onBlur={finish}
-        onKeyDown={(ev) => {
-          if (
-            !ev.nativeEvent.isComposing &&
-            ["Enter", "Escape"].includes(ev.key)
-          )
-            finish();
-        }}
-        maxLength={k === "name" ? 48 : 180}
+      <InlineText
         value={e[k]}
-        onChange={(ev) => edit({ [k]: ev.target.value })}
+        limit={k === "name" ? 48 : 180}
+        finish={finish}
+        edit={(v) => edit({ [k]: v })}
       />
     ) : (
       <span data-field={k}>{e[k]}</span>
+    );
+  if (e.type === "token")
+    return (
+      <>
+        <div className="pin">{symbol}</div>
+        {label()}
+      </>
     );
   if (e.type === "deck")
     return (
@@ -188,7 +267,8 @@ export function Piece({ e, run, active, count, field, edit, finish }) {
     return (
       <>
         {!e.flipped && cost && <b className="cost">{cost.value}</b>}
-        {e.icon !== "none" && <Art icon={e.icon} />}
+        {e.icon !== "none" &&
+          (e.flipped ? <BackArt icon={e.icon} /> : <Art icon={e.icon} />)}
         <strong>{label()}</strong>
         <small>{label("text")}</small>
       </>
@@ -202,14 +282,21 @@ export function Piece({ e, run, active, count, field, edit, finish }) {
           {label()}
         </div>
         <div className="score">
-          {active && (
-            <Tool title="減らす" icon={Minus} onClick={() => run(-1)} />
-          )}
           <b>{e.value}</b>
           <span>/ {e.max}</span>
-          {active && <Tool title="増やす" icon={Plus} onClick={() => run(1)} />}
+          <div className="stepper">
+            <Tool title="減らす" icon={ChevronLeft} onClick={() => run(-1)} />
+            <Tool title="増やす" icon={ChevronRight} onClick={() => run(1)} />
+          </div>
         </div>
-        <div className="track">
+        <div
+          className="track"
+          role="slider"
+          aria-label={e.name}
+          aria-valuemin={0}
+          aria-valuemax={e.max}
+          aria-valuenow={e.value}
+        >
           {Array.from({ length: e.max <= 10 ? e.max : 1 }, (_, i) => (
             <i key={i}>
               <div
@@ -227,8 +314,23 @@ export function Piece({ e, run, active, count, field, edit, finish }) {
   if (e.type === "die")
     return (
       <>
-        {symbol}
-        {label()}　{e.value}
+        <div className="dieFace" title={rollInfo?.detail}>
+          {symbol}
+          <b>{e.value}</b>
+        </div>
+        <div className="dieText">
+          {label()}
+          <small>
+            {e.mode === "dice"
+              ? e.count + "d" + e.sides
+              : (e.min ?? 1) + " 〜 " + e.max}
+          </small>
+          {rollInfo && e.mode === "dice" && (
+            <small title={rollInfo.detail}>
+              {rollInfo.detail.split(" ・ ").at(-1)}
+            </small>
+          )}
+        </div>
       </>
     );
   return (

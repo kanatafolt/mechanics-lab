@@ -3,6 +3,37 @@ import schema from "./mechanics.schema.json" with { type: "json" };
 const validate = new Ajv().compile(schema);
 export const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 export const numeric = (e) => ["counter", "die"].includes(e.type);
+export const sidesList = schema.definitions.element.properties.sides.enum;
+export const minimum = (e) =>
+  e.type !== "die" ? 0 : e.mode === "dice" ? e.count : (e.min ?? 1);
+export function roll(e, random = Math.random) {
+  const pick = (n) => Math.floor(random() * n);
+  if (e.mode !== "dice") {
+    const value = minimum(e) + pick(e.max - minimum(e) + 1);
+    return { value, detail: String(value) };
+  }
+  if (e.sides === 100) {
+    const tens = pick(10) * 10,
+      ones = pick(10);
+    const value = tens + ones || 100;
+    return {
+      value,
+      detail:
+        "1d100 ・ " +
+        String(tens).padStart(2, "0") +
+        " + " +
+        ones +
+        " → " +
+        value,
+    };
+  }
+  const dice = Array.from({ length: e.count }, () => pick(e.sides) + 1);
+  const value = dice.reduce((a, b) => a + b, 0);
+  return {
+    value,
+    detail: e.count + "d" + e.sides + " ・ " + dice.join(" + ") + " = " + value,
+  };
+}
 export function parse(text) {
   const data = JSON.parse(text);
   if (data?.version === 1) data.version = 2;
@@ -23,7 +54,13 @@ export function parse(text) {
     ids.add(e.id);
     if (numeric(e)) {
       targets.add(e.id);
-      if (e.value > e.max || e.value < (e.type === "die" ? 1 : 0))
+      if (
+        e.type === "die" &&
+        e.mode === "dice" &&
+        (e.count * e.sides !== e.max || (e.sides === 100 && e.count !== 1))
+      )
+        throw Error(e.id + " のダイス設定が無効です");
+      if (e.value > e.max || e.value < minimum(e))
         throw Error(e.id + " の初期値が範囲外です");
     }
   }
@@ -64,19 +101,18 @@ export function play(data, id, delta) {
       old = t.value;
     t.value = clamp(
       op === "=" ? value : old + (op === "+" ? value : -value),
-      t.type === "die" ? 1 : 0,
+      minimum(t),
       t.max,
     );
     if (old !== t.value) log.push(t.name + "  " + old + " → " + t.value);
   }
   if (delta !== undefined) apply({ target: id, op: "+", value: delta });
   else {
-    if (e.type === "die")
-      apply({
-        target: id,
-        op: "=",
-        value: 1 + Math.floor(Math.random() * e.max),
-      });
+    if (e.type === "die") {
+      const { value, detail } = roll(e);
+      e.value = value;
+      log.push(detail);
+    }
     for (const rule of e.rules) {
       const failed = rule.conditions.find(
         (a) => !compare[a.op](get(a.target).value, a.value),

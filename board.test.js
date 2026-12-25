@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  duplicateGroup,
   attach,
   align,
   deckAction,
@@ -67,12 +68,25 @@ test("align rotated cards and constrain full bounds", () => {
   const a = piece("a", "card"),
     b = piece("b", "card");
   a.angle = 90;
-  align([a, b], ["a", "b"], "row");
-  assert.equal(b.x, 266);
-  align([a, b], ["a", "b"], "column");
-  assert.equal(b.y, 216);
-  align([a, b], ["a", "b"], "stack");
-  assert.equal(a.y, b.y);
+  b.x = 625;
+  b.y = -25;
+  const c = piece("c", "token", 210);
+  const els = [a, b, c];
+  const center = (e) => [e.x + extent(e)[0] / 2, e.y + extent(e)[1] / 2];
+  align(els, ["b", "c", "a"], "row");
+  assert.deepEqual([b, c, a].map(center), [
+    [127, 78],
+    [427, 78],
+    [727, 78],
+  ]);
+  align(els, ["b", "c", "a"], "column");
+  assert.deepEqual([b, c, a].map(center), [
+    [427, -222],
+    [427, 78],
+    [427, 378],
+  ]);
+  align(els, ["b", "c", "a"], "stack");
+  assert.deepEqual(center(a), center(b));
   place(a, -9999, 9999);
   assert.equal(a.x, -3240);
   assert.equal(a.y, 3216);
@@ -87,4 +101,40 @@ test("read v1 and reject dangling deck references", () => {
       }),
     ),
   );
+});
+test("copy grouped cards once and retain deck membership", () => {
+  const d = piece("deck", "deck"),
+    h = piece("hand", "hand", 300),
+    m = piece("mat", "mat", 900);
+  const els = [
+    d,
+    h,
+    m,
+    ...["a", "b", "c", "d"].map((id) => ({
+      ...piece(id, "card"),
+      name: "カード",
+    })),
+  ];
+  d.hand = h.id;
+  attach(els, ["a", "b", "c", "d"], 1, 1);
+  deckAction(els, d, "draw");
+  attach(els, ["c", "b"], 930, 30);
+  const get = (id) => els.find((e) => e.id === id);
+  assert.notEqual(get("b").x, get("c").x);
+  const names = {
+    card: ["カード"],
+    mat: ["プレイマット"],
+    deck: ["デッキ"],
+    hand: ["手札"],
+  };
+  let n = 0;
+  const copy = (ids) => duplicateGroup(els, ids, names, () => String(++n));
+  const [deck, hand, mat] = copy(["deck", "hand", "mat", "a"]);
+  assert.equal(els.length, 14);
+  assert.equal(get(deck).hand, hand);
+  assert.equal(els.filter((e) => e.owner === deck).length, 4);
+  assert.equal(els.filter((e) => e.zone === mat).length, 2);
+  const [single] = copy(["b"]);
+  assert.equal(get(single).owner, "deck");
+  assert.equal(get(single).name, "カード 6");
 });

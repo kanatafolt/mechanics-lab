@@ -49,3 +49,43 @@ test("a third attack applies bonus damage independently of the main hit", () => 
   assert.equal(doc.elements[1].value, 7);
   assert.equal(doc.elements[2].value, 0);
 });
+import { roll } from "./engine.js";
+test("dice sums, percentile zero and random range", () => {
+  const die = { mode: "dice", sides: 6, count: 2 };
+  assert.equal(roll(die, () => 0).value, 2);
+  assert.equal(roll(die, () => 0.999).value, 12);
+  const percentile = { ...die, sides: 100, count: 1 };
+  assert.equal(roll(percentile, () => 0).value, 100);
+  const values = [0.61, 0.23];
+  assert.equal(roll(percentile, () => values.shift()).value, 62);
+  assert.equal(
+    roll({ type: "die", mode: "random", min: -8, max: 12 }, () => 0).value,
+    -8,
+  );
+});
+test("validate physical dice and resolve total before applying conditions", () => {
+  const die = {
+    ...sample.elements[0],
+    type: "die",
+    mode: "dice",
+    sides: 6,
+    count: 2,
+    max: 12,
+    value: 2,
+    rules: [
+      {
+        conditions: [{ target: "ap", op: ">=", value: 2 }],
+        effects: [{ target: "hp", op: "-", value: 1 }],
+      },
+    ],
+  };
+  const load = () =>
+    parse(JSON.stringify({ ...sample, elements: [die, sample.elements[1]] }));
+  assert.equal(play(load(), "ap").next.elements[1].value, 19);
+  die.sides = 7;
+  die.max = 14;
+  assert.throws(load);
+  die.sides = 100;
+  die.max = 200;
+  assert.throws(load);
+});

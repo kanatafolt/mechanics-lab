@@ -2,8 +2,8 @@ import { clamp } from "./engine.js";
 export const sizes = {
   card: [204, 254],
   counter: [204, 116],
-  token: [86, 86],
-  die: [160, 56],
+  token: [92, 108],
+  die: [200, 82],
   button: [204, 54],
   text: [430, 54],
   mat: [660, 314],
@@ -30,6 +30,30 @@ export function place(e, x, y) {
   return e;
 }
 export const members = (els, z) => els.filter((e) => e.zone === z.id);
+// Coordinates in a rotated container are relative to its unrotated top left.
+export function localPoint(e, x, y) {
+  const [w, h] = dimensions(e),
+    a = x - e.x,
+    b = y - e.y;
+  switch (e.angle) {
+    case 90:
+      return [b, h - a];
+    case 180:
+      return [w - a, h - b];
+    case 270:
+      return [w - b, a];
+    default:
+      return [a, b];
+  }
+}
+function placeChild(c, z, u, v) {
+  const [w, h] = dimensions(z),
+    [a, b] = extent(c);
+  const [x, y] = { 90: [h - v, u], 180: [w - u, h - v], 270: [v, w - u] }[
+    z.angle
+  ] || [u, v];
+  place(c, z.x + x - a / 2, z.y + y - b / 2);
+}
 export function layout(els) {
   for (const e of els) {
     if (e.type === "mat" && e.h < 64) e.h = 64;
@@ -42,7 +66,7 @@ export function layout(els) {
       rows = z.rows || 1;
     const cw = (w - 12) / cols,
       ch = (h - 40) / rows;
-    const widths = cards.map((c) => extent(c)[0]);
+    const widths = cards.map((c) => extent(c)[z.angle % 180 ? 1 : 0]);
     const steps = widths.slice(0, -1).map((a) => a + 12);
     // Compress every gap by the same factor, including when a wide card
     // in the middle would otherwise extend beyond the right edge.
@@ -52,23 +76,27 @@ export function layout(els) {
       if (offset) ratio = Math.min(ratio, Math.max(0, w - 24 - width) / offset);
       offset += steps[i] || 0;
     });
-    let x = z.x + 12;
+    let x = 12;
+    const stacks = new Map();
     cards.forEach((c, i) => {
-      const [a, b] = extent(c);
       if (z.type === "deck") {
         c.owner = z.id;
         place(c, z.x, z.y);
       }
       if (z.type === "hand") {
-        place(c, x, z.y + 14 + (h - b) / 2);
+        placeChild(c, z, x + widths[i] / 2, 14 + h / 2);
         x += steps[i] * ratio || 0;
       }
       if (z.type === "mat") {
         const slot = (c.slot = clamp(c.slot ?? i, 0, cols * rows - 1));
-        place(
+        const depth = stacks.get(slot) || 0;
+        stacks.set(slot, depth + 1);
+        const shift = Math.min(depth * 7, 32);
+        placeChild(
           c,
-          z.x + 6 + cw * ((slot % cols) + 0.5) - a / 2,
-          z.y + 34 + ch * (Math.floor(slot / cols) + 0.5) - b / 2,
+          z,
+          6 + cw * ((slot % cols) + 0.5) + shift,
+          34 + ch * (Math.floor(slot / cols) + 0.5) + shift,
         );
       }
     });
@@ -95,10 +123,10 @@ export function attach(els, ids, x, y, explicit) {
       const cols = z.cols || 3,
         rows = z.rows || 1,
         [w, h] = dimensions(z);
+      const [u, v] = localPoint(z, x, y);
       c.slot =
-        (clamp(Math.floor(((y - z.y - 34) / (h - 40)) * rows), 0, rows - 1) *
-          cols +
-          clamp(Math.floor(((x - z.x - 6) / (w - 12)) * cols), 0, cols - 1) +
+        (clamp(Math.floor(((v - 34) / (h - 40)) * rows), 0, rows - 1) * cols +
+          clamp(Math.floor(((u - 6) / (w - 12)) * cols), 0, cols - 1) +
           i) %
         (cols * rows);
     }
@@ -131,7 +159,13 @@ export function deckAction(els, z, action) {
     drawn.flipped = false;
     drawn.angle = 0;
     if (z.hand) drawn.zone = z.hand;
-    else place(drawn, z.x + dimensions(z)[0] + 20, z.y);
+    else
+      placeChild(
+        drawn,
+        z,
+        dimensions(z)[0] + 20 + extent(drawn)[0] / 2,
+        extent(drawn)[1] / 2,
+      );
     els.splice(els.indexOf(drawn), 1);
     els.push(drawn);
   }
@@ -139,21 +173,74 @@ export function deckAction(els, z, action) {
   return drawn;
 }
 export function align(els, ids, mode) {
-  const items = els.filter((e) => ids.includes(e.id) && !ids.includes(e.zone));
-  if (!items.length) return;
-  const k = mode === "column" ? 1 : 0;
-  items.sort((a, b) => (k ? a.y - b.y : a.x - b.x));
-  let x = Math.min(...items.map((e) => e.x)),
-    y = Math.min(...items.map((e) => e.y));
-  const span = items.reduce((n, e) => n + extent(e)[k] + 12, -12);
-  if (mode === "row") x = Math.min(x, 4860 - span);
-  if (mode === "column") y = Math.min(y, 3420 - span);
-  for (const e of items) {
+  const items = ids
+    .map((id) => els.find((e) => e.id === id))
+    .filter((e) => e && !ids.includes(e.zone));
+  if (items.length < 2) return;
+  const centers = items.map((e) => [
+    e.x + extent(e)[0] / 2,
+    e.y + extent(e)[1] / 2,
+  ]);
+  const mid = [0, 1].map(
+    (k) =>
+      (Math.min(...centers.map((c) => c[k])) +
+        Math.max(...centers.map((c) => c[k]))) /
+      2,
+  );
+  const axis = mode === "row" ? 0 : 1;
+  let span = 0;
+  for (const a of centers)
+    for (const b of centers)
+      span = Math.max(span, Math.hypot(a[0] - b[0], a[1] - b[1]));
+  // A stack has no span. Give it room when spreading back into a line.
+  if (!span)
+    span =
+      (Math.max(...items.map((e) => extent(e)[axis])) + 16) *
+      (items.length - 1);
+  const step = mode === "stack" ? 0 : span / (items.length - 1);
+  const positions = items.map((e, i) =>
+    extent(e).map(
+      (d, k) =>
+        mid[k] - d / 2 + (k === axis ? step * (i - (items.length - 1) / 2) : 0),
+    ),
+  );
+  const shift = [0, 1].map((k) =>
+    clamp(
+      0,
+      [-3240, -2280][k] - Math.min(...positions.map((p) => p[k])),
+      [4860, 3420][k] -
+        Math.max(...positions.map((p, i) => p[k] + extent(items[i])[k])),
+    ),
+  );
+  items.forEach((e, i) => {
     delete e.zone;
     delete e.slot;
-    place(e, x, y);
-    if (mode === "row") x += extent(e)[0] + 12;
-    if (mode === "column") y += extent(e)[1] + 12;
+    place(e, positions[i][0] + shift[0], positions[i][1] + shift[1]);
+  });
+  layout(els);
+}
+export function duplicateGroup(els, ids, names, uid) {
+  const source = els.filter((e) => ids.includes(e.id) || ids.includes(e.zone));
+  if (els.length + source.length > 150) return null;
+  const map = new Map(source.map((e) => [e.id, uid()]));
+  const used = new Set(els.map((e) => e.name));
+  for (const e of structuredClone(source)) {
+    const base = names[e.type][0];
+    if (e.name === base || new RegExp("^" + base + " [0-9]+$").test(e.name)) {
+      let n = 2;
+      while (used.has(base + " " + n)) n++;
+      e.name = base + " " + n;
+      used.add(e.name);
+    }
+    e.id = map.get(e.id);
+    e.zone = map.get(e.zone);
+    e.owner = map.get(e.owner) || e.owner;
+    e.hand = map.get(e.hand) || e.hand;
+    for (const r of e.rules)
+      for (const a of [...r.conditions, ...r.effects])
+        a.target = map.get(a.target) || a.target;
+    els.push(place(e, e.x + 32, e.y + 32));
   }
   layout(els);
+  return ids.map((id) => map.get(id)).filter(Boolean);
 }

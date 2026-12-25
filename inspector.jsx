@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { types, icons, colors, Tool, Num, Rules } from "./parts";
 import { dimensions, face, members } from "./board";
-import { numeric } from "./engine";
+import { numeric, minimum, sidesList, clamp } from "./engine";
 export function Palette({ items, edit }) {
   const same = (k) =>
     items.every((e) => face(e)[k] === face(items[0])[k])
@@ -41,6 +41,107 @@ export function Palette({ items, edit }) {
           />
         ))}
       </div>
+    </>
+  );
+}
+function DiceSettings({ e, patch }) {
+  const dice = e.mode === "dice";
+  function setDice(sides, count) {
+    if (sides === 100) count = 1;
+    patch({
+      mode: "dice",
+      sides,
+      count,
+      max: sides * count,
+      value: clamp(e.value, count, sides * count),
+    });
+  }
+  return (
+    <>
+      <label>抽選モード</label>
+      <select
+        aria-label="抽選モード"
+        value={dice ? "dice" : "random"}
+        onChange={(ev) =>
+          ev.target.value === "dice"
+            ? setDice(e.sides || 6, e.count || 1)
+            : patch({ mode: "random", min: Math.min(e.min ?? 1, e.value) })
+        }
+      >
+        <option value="dice">ダイス</option>
+        <option value="random">乱数</option>
+      </select>
+      {dice ? (
+        <>
+          <div className="flex">
+            <div>
+              <label>個数</label>
+              <Num
+                aria-label="個数"
+                disabled={e.sides === 100}
+                min={1}
+                max={20}
+                value={e.count}
+                onChange={(n) => setDice(e.sides, n)}
+              />
+            </div>
+            <div>
+              <label>種類</label>
+              <select
+                aria-label="種類"
+                value={e.sides}
+                onChange={(ev) => setDice(+ev.target.value, e.count)}
+              >
+                {sidesList.map((n) => (
+                  <option key={n} value={n}>
+                    d{n}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <p>
+            {e.sides === 100
+              ? "十の位と一の位に d10 を使用。00 と 0 は 100。"
+              : e.count +
+                "d" +
+                e.sides +
+                " の合計（" +
+                e.count +
+                " 〜 " +
+                e.max +
+                "）"}
+          </p>
+        </>
+      ) : (
+        <div className="flex">
+          <div>
+            <label>最小値</label>
+            <Num
+              aria-label="最小値"
+              value={minimum(e)}
+              max={e.max}
+              onChange={(min) => patch({ min, value: Math.max(e.value, min) })}
+            />
+          </div>
+          <div>
+            <label>最大値</label>
+            <Num
+              aria-label="最大値"
+              value={e.max}
+              min={minimum(e)}
+              onChange={(max) => patch({ max, value: Math.min(e.value, max) })}
+            />
+          </div>
+        </div>
+      )}
+      <label>初期値</label>
+      <Num
+        min={minimum(e)}
+        max={e.max}
+        value={e.value}
+        onChange={(value) => patch({ value })}
+      />
     </>
   );
 }
@@ -125,7 +226,8 @@ export function Inspector({
                 {text("text", cards)}
               </>
             )}
-            {!many && numeric(e) && (
+            {!many && e.type === "die" && <DiceSettings e={e} patch={patch} />}
+            {!many && e.type === "counter" && (
               <div className="flex">
                 {["value", "max"].map((k) => (
                   <div key={k}>

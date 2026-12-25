@@ -26,7 +26,7 @@ import {
   Check,
 } from "lucide-react";
 import sample from "./sample.json";
-import { parse, play, numeric, clamp } from "./engine";
+import { roll, parse, play, numeric, clamp } from "./engine";
 import { types, icons, colors, Tool, Num, Piece, Rules } from "./parts";
 import "./style.css";
 const uid = () => crypto.randomUUID();
@@ -36,8 +36,16 @@ const blank = () => ({
   id: uid(),
   elements: [],
 });
-import { Moon, Sun, Hand, MousePointer2 } from "lucide-react";
 import {
+  Keyboard,
+  RotateCw,
+  Moon,
+  Sun,
+  Hand,
+  MousePointer2,
+} from "lucide-react";
+import {
+  duplicateGroup,
   sizes,
   dimensions,
   extent,
@@ -82,6 +90,7 @@ function create(type, x, y) {
       text: "",
       rules: [],
       value: 1,
+      ...(type === "die" ? { mode: "dice", count: 1, sides: 6 } : {}),
       max: type === "die" ? 6 : 10,
     },
     x - w / 2,
@@ -126,11 +135,9 @@ function readView(id) {
 function App() {
   const [doc, write] = useState(restore),
     [session, test] = useState(null),
-    [ids, select] = useState(() =>
-      [
-        doc.elements.find((e) => e.id === "hit")?.id || doc.elements[0]?.id,
-      ].filter(Boolean),
-    ),
+    [ids, select] = useState([]),
+    [rolls, results] = useState({}),
+    [anchor, dock] = useState(null),
     [logs, log] = useState([]),
     [modal, open] = useState(""),
     [json, input] = useState(""),
@@ -190,12 +197,14 @@ function App() {
     const [from, to] = back ? [past, future] : [future, past];
     if (from.current.length) {
       to.current.push(doc);
+      results({});
       write(from.current.pop());
       pop(null);
       inline(null);
     }
   }
   function patch(p) {
+    if ("value" in p || "mode" in p) results((old) => ({ ...old, [id]: null }));
     mutate((es) =>
       es.forEach((e) => {
         if (ids.includes(e.id)) Object.assign(e, p);
@@ -267,21 +276,11 @@ function App() {
     show("");
   }
   function duplicate() {
-    if (els.length + items.length > 150) return notify("最大 150 要素です");
-    const map = new Map(items.map((e) => [e.id, uid()]));
-    mutate((es) => {
-      for (const e of structuredClone(items)) {
-        e.id = map.get(e.id);
-        e.zone = map.get(e.zone);
-        e.owner = map.get(e.owner);
-        e.hand = map.get(e.hand) || e.hand;
-        for (const r of e.rules)
-          for (const a of [...r.conditions, ...r.effects])
-            a.target = map.get(a.target) || a.target;
-        es.push(place(e, e.x + 32, e.y + 32));
-      }
-    });
-    select([...map.values()]);
+    const next = structuredClone(doc);
+    const selected = duplicateGroup(next.elements, ids, types, uid);
+    if (!selected) return notify("最大 150 要素です");
+    change(next);
+    select(selected);
   }
   function remove() {
     const remaining = els.filter((e) => !ids.includes(e.id));
@@ -302,6 +301,9 @@ function App() {
     select([]);
   }
   function toggle() {
+    cancelClick();
+    pop(null);
+    results({});
     test(session ? null : structuredClone(doc));
     log([]);
     show("");
@@ -311,13 +313,103 @@ function App() {
   function entry(name, lines) {
     log((old) => [{ name, lines }, ...old].slice(0, 40));
   }
+  function feedback(e, detail) {
+    const el = nodes.current.get(e.id);
+    if (e.type === "die") results((old) => ({ ...old, [e.id]: { detail } }));
+    if (!el || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (e.type === "button")
+      el.querySelector(".piece").animate(
+        [
+          { translate: "0 0" },
+          { translate: "0 4px", boxShadow: "none" },
+          { translate: "0 0" },
+        ],
+        { duration: 190 },
+      );
+    if (e.type === "die") {
+      el.animate(
+        [0, -5, 5, -4, 3, -2, 0].map((n) => ({
+          translate: n + "px",
+          rotate: n * 0.6 + "deg",
+        })),
+        { duration: 380 },
+      );
+      el.querySelector(".dieFace svg")?.animate(
+        [{ rotate: "0deg" }, { rotate: "360deg" }],
+        { duration: 410, easing: "ease-out" },
+      );
+      const die = el.querySelector(".dieFace");
+      die.querySelector(".rolling")?.remove();
+      const ticks = document.createElement("span");
+      ticks.className = "rolling";
+      ticks.setAttribute("aria-hidden", "true");
+      die.append(ticks);
+      let steps = 0;
+      const timer = setInterval(() => {
+        if (!ticks.isConnected || ++steps >= 7) {
+          ticks.remove();
+          clearInterval(timer);
+          return;
+        }
+        ticks.textContent = String(roll(e).value);
+      }, 45);
+      el.querySelector(".dieFace b").animate(
+        [
+          { opacity: 0, translate: "0 -12px" },
+          { opacity: 1, translate: "0 0" },
+        ],
+        { duration: 110, delay: 310 },
+      );
+    }
+  }
   function run(e, delta) {
+    if (!session) {
+      if (e.type === "die") {
+        const { value, detail } = roll(e);
+        feedback(e, detail);
+        mutate((es) => (es.find((a) => a.id === e.id).value = value));
+      } else if (delta !== undefined)
+        mutate(
+          (es) =>
+            (es.find((a) => a.id === e.id).value = clamp(
+              e.value + delta,
+              0,
+              e.max,
+            )),
+        );
+      return;
+    }
+
     const result = play(data, e.id, delta);
+    if (delta === undefined && e.type === "die") feedback(e, result.log[0]);
     commit(result.next);
     entry(e.name, result.log);
   }
   function animateDeck(es, d, act) {
     const n = members(es, d).length;
+    if (
+      act === "collect" &&
+      !matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      for (const c of es.filter((a) => a.owner === d.id && a.zone !== d.id)) {
+        const node = nodes.current.get(c.id);
+        if (!node) continue;
+        const ghost = node.cloneNode(true);
+        ghost.removeAttribute("data-key");
+        ghost.querySelector(".handles")?.remove();
+        ghost.className = "frame returning";
+        ghost.inert = true;
+        node.parentElement.append(ghost);
+        const animation = ghost.animate(
+          [
+            { translate: "0px 0px" },
+            { translate: d.x - c.x + "px " + (d.y - c.y) + "px" },
+          ],
+          { duration: 165, easing: "ease-in" },
+        );
+        animation.onfinish = animation.oncancel = () => ghost.remove();
+      }
+    }
     const card = deckAction(es, d, act);
     if (!n && act === "draw") notify("デッキは空です");
     else {
@@ -336,6 +428,7 @@ function App() {
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const el = nodes.current.get(m.card || m.id);
     if (!el) return;
+    if (m.act === "collect") return;
     if (m.act === "shuffle") {
       el.querySelectorAll(".packet").forEach((packet, i) => {
         const d = i ? 1 : -1;
@@ -366,10 +459,8 @@ function App() {
         ? [
             {
               translate: m.x - c.x + "px " + (m.y - c.y) + "px",
-              rotate: "-12deg",
-              scale: ".85",
             },
-            { translate: "0px 0px", rotate: "0deg", scale: "1" },
+            { translate: "0px 0px" },
           ]
         : [
             { translate: "0px" },
@@ -378,7 +469,7 @@ function App() {
             { translate: "-17px" },
             { translate: "0px", rotate: "0deg" },
           ],
-      { duration: 390, easing: "ease-out" },
+      { duration: c ? 165 : 390, easing: "ease-out" },
     );
   }, [data]);
   async function action(kind, targets = ids) {
@@ -414,10 +505,11 @@ function App() {
       commit(result);
       return;
     }
-    if (kind === "flip" || kind === "rotate" || kind === "tap") {
+    if (kind === "flip" || kind === "rotate") {
       const next = structuredClone(data);
       for (const e of next.elements.filter(
-        (a) => targets.includes(a.id) && a.type === "card",
+        (a) =>
+          targets.includes(a.id) && (kind === "rotate" || a.type === "card"),
       )) {
         if (kind === "flip") e.flipped = !e.flipped;
         else {
@@ -426,11 +518,7 @@ function App() {
           place(e, e.x + (w - h) / 2, e.y + (h - w) / 2);
         }
       }
-      if (kind === "tap" && session && first.rules.length) {
-        const r = play(next, first.id);
-        entry(first.name, r.log);
-        commit(r.next);
-      } else commit(next);
+      commit(next);
     }
   }
   function cancelClick() {
@@ -438,11 +526,11 @@ function App() {
     pending.current = null;
   }
   function tap(e, g) {
+    if (!session && !g.selected) return;
+    if (e.type === "button") feedback(e);
     if (!["deck", "card"].includes(e.type)) {
-      if (!session && g.field) inline(g.field);
-      else if (!session && g.icon) pop({ ...g, kind: "palette" });
-      else if (session) run(e);
-      else show("right");
+      if (g.field) inline(g.field);
+      else if (session || e.type === "die") run(e);
       return;
     }
     if (pending.current?.id === e.id) {
@@ -451,16 +539,15 @@ function App() {
       return;
     }
     const fire = () => {
-      pending.current = null;
-      if (!get(e.id) || latest.current.data !== data) return;
-      if (!session && g.field) inline(g.field);
-      else if (!session && g.icon) pop({ x: g.x, y: g.y, kind: "palette" });
-      else action(e.type === "card" ? "tap" : "draw", [e.id]);
+      if (latest.current.data !== data) return;
+      if (g.field) inline(g.field);
+      else if (e.type === "deck") action("draw", [e.id]);
+      else if (session && e.rules.length) run(e);
     };
     pending.current = {
       id: e.id,
       fire,
-      timer: setTimeout(() => latest.current.firePending(), 275),
+      timer: setTimeout(() => latest.current.firePending(), 245),
     };
   }
   function firePending() {
@@ -518,7 +605,8 @@ function App() {
     };
     const menu = (ev) => ev.preventDefault();
     function outside(ev) {
-      if (!ev.target.closest(".popup")) pop(null);
+      if (!ev.target.closest(".popup,.quick")) pop(null);
+      if (!ev.target.closest(".popup,.quick,.frame,.layers")) dock(null);
       if (!ev.target.closest(".inline")) inline(null);
       if (
         pending.current &&
@@ -540,6 +628,22 @@ function App() {
   }, []);
   useEffect(() => {
     function keyDown(ev) {
+      const key = ev.key.toLowerCase(),
+        cmd = ev.metaKey || ev.ctrlKey;
+      if (cmd && ["d", "s"].includes(key)) {
+        ev.preventDefault();
+        if (ev.repeat || ev.isComposing || modal) return;
+        cancelClick();
+        if (key === "s") dialog("JSON 入出力");
+        else if (
+          current &&
+          !session &&
+          !ev.target.matches("input,textarea,select,[contenteditable]")
+        )
+          duplicate();
+        return;
+      }
+
       if (ev.key === "Escape") {
         cancelClick();
         pop(null);
@@ -549,10 +653,14 @@ function App() {
         select([]);
         return;
       }
-      if (modal || ev.target.matches("input,textarea,select") || ev.isComposing)
+      if (
+        modal ||
+        ev.target.matches("input,textarea,select,[contenteditable]") ||
+        ev.isComposing
+      )
         return;
       if (ev.code === "Space") {
-        space.current = true;
+        if (!ev.repeat) space.current = true;
         ev.preventDefault();
       }
       if (
@@ -564,6 +672,12 @@ function App() {
         undo(!ev.shiftKey);
       }
       if (!current) return;
+      if (key === "r" && !cmd && !ev.altKey && !ev.repeat) {
+        ev.preventDefault();
+        cancelClick();
+        action("rotate");
+        return;
+      }
       if (!session && ["Backspace", "Delete"].includes(ev.key)) remove();
       const step = ev.shiftKey ? 10 : 1;
       const d = {
@@ -585,7 +699,16 @@ function App() {
       }
     }
     const up = (e) => {
-      if (e.code === "Space" || e.type === "blur") space.current = false;
+      if (e.code === "Space" || e.type === "blur") {
+        if (
+          e.code === "Space" &&
+          space.current === true &&
+          !modal &&
+          !gesture.current
+        )
+          toggle();
+        space.current = false;
+      }
     };
     window.addEventListener("keydown", keyDown);
     window.addEventListener("keyup", up);
@@ -597,7 +720,7 @@ function App() {
     };
   });
   function start(ev, e) {
-    if (ev.button === 2 || ev.target.closest("button,input")) return;
+    if (ev.button === 2 || ev.target.closest("button,input,.inline")) return;
     ev.stopPropagation();
     ev.currentTarget.setPointerCapture(ev.pointerId);
     const x = ev.clientX,
@@ -618,18 +741,23 @@ function App() {
       y,
       group,
       additive,
+      initial: ids,
       selected,
       origin: pan,
       pan: space.current || grip || ev.button === 1,
       handle: ev.target.dataset.handle,
       field: direct && ev.target.closest("[data-field]")?.dataset.field,
-      icon: direct && !!ev.target.closest("svg"),
+      bar: ev.target.closest(".track"),
       last: [x, y],
       direction: 0,
       turns: 0,
       time: performance.now(),
     });
-    if (!g.pan && e) select(group);
+    if (!g.pan && e) {
+      select(group);
+      if (selected && items.length === 1 && !anchor)
+        dock({ id: e.id, x: e.x + extent(e)[0], y: e.y });
+    }
   }
   function travel(ev, done) {
     const g = gesture.current;
@@ -640,7 +768,25 @@ function App() {
       dy = y - g.y,
       e = g.e;
     if (Math.hypot(dx, dy) > 4) g.moved = true;
+    if (g.bar && !g.pan && (g.moved || session || g.selected)) {
+      const r = g.bar.getBoundingClientRect();
+      const t =
+        {
+          90: (y - r.top) / r.height,
+          180: (r.right - x) / r.width,
+          270: (r.bottom - y) / r.height,
+        }[e.angle] ?? (x - r.left) / r.width;
+      const value = clamp(Math.round(t * e.max), 0, e.max);
+      if (done) {
+        run(e, value - e.value);
+        preview(null);
+        gesture.current = null;
+      } else
+        preview({ els: els.map((a) => (a.id === e.id ? { ...a, value } : a)) });
+      return;
+    }
     if (g.moved) {
+      if (space.current) space.current = "pan";
       cancelClick();
       if (g.pan) move([g.origin[0] + dx, g.origin[1] + dy]);
       else if (!e) {
@@ -660,8 +806,21 @@ function App() {
             t.y <= rect.y + rect.h &&
             t.y + extent(t)[1] >= rect.y,
         );
+        // Shift-click keeps the explicit selection order. A marquee uses
+        // the direction in which the selected centers are spread out.
+        const mid = (t, k) => (k ? t.y : t.x) + extent(t)[k] / 2;
+        const span = (k) =>
+          Math.max(...hits.map((t) => mid(t, k))) -
+          Math.min(...hits.map((t) => mid(t, k)));
+        const k = span(1) > span(0) ? 1 : 0;
+        hits.sort(
+          (a, b) => mid(a, k) - mid(b, k) || mid(a, 1 - k) - mid(b, 1 - k),
+        );
         select([
-          ...new Set([...(g.additive ? ids : []), ...hits.map((t) => t.id)]),
+          ...new Set([
+            ...(g.additive ? g.initial : []),
+            ...hits.map((t) => t.id),
+          ]),
         ]);
         preview({ rect });
       } else {
@@ -716,8 +875,11 @@ function App() {
             attach(es, g.group, px, py);
           }
         }
-        if (done) commit({ ...data, elements: es });
-        else preview({ els: layout(es), group: g.group, shuffle: g.shuffle });
+        if (done) {
+          if (g.group.length === 1)
+            dock({ id: e.id, x: target.x + extent(target)[0], y: target.y });
+          commit({ ...data, elements: es });
+        } else preview({ els: layout(es), group: g.group, shuffle: g.shuffle });
       }
     } else if (done && !g.pan && !g.handle) {
       if (!e) {
@@ -750,7 +912,8 @@ function App() {
     d = structuredClone(d);
     layout(d.elements);
     change(d);
-    select(d.elements.slice(0, 1).map((e) => e.id));
+    results({});
+    select([]);
     open("");
     show("");
     if (!d.elements.length) resetView();
@@ -767,9 +930,8 @@ function App() {
     const parent = shown.find((t) => t.id === e.zone);
     if (parent?.type === "deck") return null;
     const selected = ids.includes(e.id) && !ghost;
-    const [w, h] = dimensions(e),
-      [bw, bh] = extent(e),
-      [ow, oh] = zone(e) && e.type !== "deck" ? [w, h] : sizes[e.type];
+    const [ow, oh] = dimensions(e),
+      [bw, bh] = extent(e);
     const f = face(e);
     return (
       <div
@@ -795,7 +957,7 @@ function App() {
         onKeyDown={(ev) => {
           if (ev.target === ev.currentTarget && ev.key === "Enter") {
             select([e.id]);
-            tap(e, {});
+            tap(e, { selected });
           }
         }}
       >
@@ -814,14 +976,7 @@ function App() {
               height: oh,
               left: (bw - ow) / 2,
               top: (bh - oh) / 2,
-              transform:
-                "rotate(" +
-                (e.angle || 0) +
-                "deg) scale(" +
-                w / ow +
-                "," +
-                h / oh +
-                ")",
+              transform: "rotate(" + (e.angle || 0) + "deg)",
             }}
           >
             {e.type === "deck" && (
@@ -833,7 +988,7 @@ function App() {
             <Piece
               e={f}
               count={zone(e) ? members(shown, e).length : 0}
-              active={!!session}
+              rollInfo={rolls[e.id]}
               field={selected && items.length === 1 ? field : null}
               finish={() => inline(null)}
               edit={edit}
@@ -850,6 +1005,61 @@ function App() {
             </div>
           )}
         </div>
+      </div>
+    );
+  }
+  React.useLayoutEffect(() => {
+    if (items.length !== 1 || hidden(current)) dock(null);
+    else dock({ id, x: current.x + extent(current)[0], y: current.y });
+  }, [id, items.length, current?.zone]);
+  function quick() {
+    if (
+      !anchor ||
+      anchor.id !== id ||
+      items.length !== 1 ||
+      hidden(current) ||
+      drag ||
+      modal
+    )
+      return null;
+    const f = face(current),
+      Icon = icons[f.icon];
+    const r = board.current.getBoundingClientRect();
+    const x = clamp(
+      r.width / 2 + pan[0] + (anchor.x - 810) * z + 9,
+      4,
+      r.width - (session ? 44 : 115),
+    );
+    const y = clamp(
+      r.height / 2 + pan[1] + (anchor.y - 570) * z - 44,
+      4,
+      r.height - 44,
+    );
+    function picker() {
+      pop(
+        popup?.kind === "palette"
+          ? null
+          : { kind: "palette", x: x + r.left, y: y + r.top + 42, id },
+      );
+    }
+    return (
+      <div className="quick" style={{ left: x, top: y }}>
+        {!session && (
+          <>
+            <button title="カラーを選ぶ" onClick={picker}>
+              <i className={f.color} />
+            </button>
+            <Tool title="アイコンを選ぶ" icon={Icon} onClick={picker} />
+          </>
+        )}
+        <Tool
+          title="90° 回転 (R)"
+          icon={RotateCw}
+          onClick={() => {
+            cancelClick();
+            action("rotate");
+          }}
+        />
       </div>
     );
   }
@@ -884,9 +1094,10 @@ function App() {
                 ? face(e).name || types[e.type][0]
                 : items.length + " 件選択"}
             </b>
+            {cmd("時計回りに 90° 回転", () => action("rotate"))}
+            {!session && e.type === "die" && cmd("ダイスを振る", () => run(e))}
             {items.some((a) => a.type === "card") && (
               <>
-                {cmd("時計回りに 90° 回転", () => action("rotate"))}
                 {cmd("裏返す", () => action("flip"))}
                 {els
                   .filter((t) => zone(t) && !ids.includes(t.id))
@@ -1014,6 +1225,11 @@ function App() {
           onClick={() => theme(!dark)}
         />
         <Tool
+          title="ショートカット一覧"
+          icon={Keyboard}
+          onClick={() => dialog("ショートカット一覧")}
+        />
+        <Tool
           title="使い方"
           icon={CircleHelp}
           onClick={() => dialog("使い方")}
@@ -1023,6 +1239,7 @@ function App() {
             <button
               className="outline"
               onClick={() => {
+                results({});
                 test(structuredClone(doc));
                 log([]);
               }}
@@ -1196,6 +1413,7 @@ function App() {
             <p className="empty">「要素を追加」から配置してみましょう</p>
           )}
           {items.length > 1 && <div className="toolbar">{alignTools()}</div>}
+          {quick()}
           <div className="zoom flex">
             <Tool
               title="範囲選択"
@@ -1318,6 +1536,30 @@ function App() {
                   </button>
                 </div>
               </>
+            ) : modal === "ショートカット一覧" ? (
+              <div className="keys">
+                {[
+                  ["Ctrl / ⌘ + D", "選択した要素を複製"],
+                  ["Ctrl / ⌘ + S", "JSON 入出力を開く"],
+                  ["Space", "プレイテストの開始・停止"],
+                  ["R", "時計回りに 90° 回転"],
+                  ["Shift + クリック", "選択を追加・解除"],
+                  ["矢印キー", "1 移動（Shift で 10）"],
+                  ["Delete / Backspace", "選択した要素を削除"],
+                  ["Ctrl / ⌘ + Z", "元に戻す（Shift でやり直す）"],
+                  ["Space + ドラッグ", "視点移動"],
+                  ["ホイール", "拡大・縮小"],
+                  ["Esc", "閉じる・選択解除"],
+                ].map(([k, v]) => (
+                  <div className="line" key={k}>
+                    <kbd>{k}</kbd>
+                    {v}
+                  </div>
+                ))}
+                <p>
+                  複製・削除・履歴操作は編集時のみ。文字入力中は入力を優先します。
+                </p>
+              </div>
             ) : modal === "使い方" ? (
               <>
                 <p>
@@ -1325,10 +1567,11 @@ function App() {
                   で追加選択。ホイールで拡大縮小、スペース＋ドラッグまたは手のアイコンで視点を移動します。
                 </p>
                 <p>
-                  右クリックで操作一覧。選択済みの文字やアイコンをクリックするとその場で編集できます。四隅をドラッグしてサイズを変更します。
+                  右クリックで操作一覧。編集時の最初のクリックは選択のみ。文字は再クリックで直接編集、アイコンとカラーは選択時の右上メニューで変更します。四隅をドラッグしてサイズを変更します。
                 </p>
                 <p>
-                  カードはクリックで回転、ダブルクリックで反転。プレイマット・手札・デッキにドラッグして配置します。デッキはクリックでドロー、ダブルクリックで回収、左右に振って離すとシャッフルします。
+                  回転は R
+                  キーか右上メニュー。カードはダブルクリックで反転。プレイマット・手札・デッキにドラッグして配置します。デッキはクリックでドロー、ダブルクリックで回収、左右に振って離すとシャッフルします。
                 </p>
                 <p>
                   ルールはクリック時に上から順に判定し、すべての条件を満たすと効果を順に実行します。カード左上の数字は最初のルールにある最初の「≥」の値です。説明文は自由に編集できます。
@@ -1407,7 +1650,9 @@ function App() {
                     className="primary"
                     onClick={() => {
                       try {
-                        load(parse(json));
+                        const imported = parse(json);
+                        if (session) toggle();
+                        load(imported);
                       } catch (e) {
                         warn(e.message);
                       }
