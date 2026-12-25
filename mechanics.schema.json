@@ -1,0 +1,205 @@
+{
+  "type": "object",
+  "required": [
+    "version",
+    "id",
+    "name",
+    "elements"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "name": {
+      "type": "string",
+      "maxLength": 48
+    },
+    "elements": {
+      "type": "array",
+      "maxItems": 150,
+      "items": {
+        "$ref": "#/definitions/element"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "element": {
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "x",
+        "y",
+        "name",
+        "text",
+        "color",
+        "icon",
+        "value",
+        "max",
+        "rules"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "type": {
+          "enum": [
+            "card",
+            "counter",
+            "button",
+            "token",
+            "text",
+            "die"
+          ]
+        },
+        "x": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1440
+        },
+        "y": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1040
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "color": {
+          "enum": [
+            "blue",
+            "red",
+            "yellow",
+            "green",
+            "violet",
+            "gray"
+          ]
+        },
+        "icon": {
+          "enum": [
+            "sword",
+            "swords",
+            "bolt",
+            "heart",
+            "flame",
+            "shield",
+            "cycle",
+            "star",
+            "none"
+          ]
+        },
+        "value": {
+          "type": "integer",
+          "minimum": -99999,
+          "maximum": 99999
+        },
+        "max": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 99999
+        },
+        "rules": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/definitions/rule"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "rule": {
+      "type": "object",
+      "required": [
+        "conditions",
+        "effects"
+      ],
+      "properties": {
+        "conditions": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/definitions/condition"
+          }
+        },
+        "effects": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/definitions/effect"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "condition": {
+      "type": "object",
+      "required": [
+        "target",
+        "op",
+        "value"
+      ],
+      "properties": {
+        "target": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "op": {
+          "enum": [
+            ">=",
+            "<=",
+            "=",
+            ">",
+            "<",
+            "!="
+          ]
+        },
+        "value": {
+          "type": "integer",
+          "minimum": -99999,
+          "maximum": 99999
+        }
+      },
+      "additionalProperties": false
+    },
+    "effect": {
+      "type": "object",
+      "required": [
+        "target",
+        "op",
+        "value"
+      ],
+      "properties": {
+        "target": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "op": {
+          "enum": [
+            "+",
+            "-",
+            "="
+          ]
+        },
+        "value": {
+          "type": "integer",
+          "minimum": -99999,
+          "maximum": 99999
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
