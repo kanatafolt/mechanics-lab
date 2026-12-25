@@ -1,0 +1,382 @@
+.canvas {
+  background: repeating-linear-gradient(
+    135deg,
+    #e3e5eb,
+    #e3e5eb 8px,
+    #dee1e8 8px,
+    #dee1e8 10px
+  );
+  cursor: crosshair;
+}
+.origin {
+  top: 50%;
+  z-index: 0;
+}
+.paper {
+  position: absolute;
+  left: -4050px;
+  top: -2850px;
+  width: 8100px;
+  height: 5700px;
+  background: radial-gradient(#cdd0d7 0.85px, transparent 1px) #f6f7f9;
+  border: 2px solid #a4abbc;
+  pointer-events: none;
+}
+.frame,
+.lift {
+  position: absolute;
+  z-index: 2;
+}
+.lift {
+  inset: 0;
+  transition: translate 0.13s ease;
+}
+.container {
+  z-index: 1;
+}
+.frame:has(.deck) {
+  z-index: 3;
+}
+.frame.inHand:hover,
+.frame:has(.inline) {
+  z-index: 6;
+}
+.inHand:hover .lift {
+  translate: 0 -18px;
+}
+.frame.moving {
+  z-index: 9;
+  opacity: 0.85;
+}
+.moving .lift {
+  translate: none;
+}
+.grip,
+.grip .piece {
+  cursor: grab;
+}
+.grip:active {
+  cursor: grabbing;
+}
+.playing .piece:active {
+  filter: brightness(0.95);
+}
+.handles i {
+  pointer-events: auto;
+  width: 13px;
+  height: 13px;
+  cursor: nwse-resize;
+}
+.handles i:nth-child(2),
+.handles i:nth-child(3) {
+  cursor: nesw-resize;
+}
+.picked [data-field] {
+  cursor: text;
+}
+.picked svg {
+  cursor: pointer;
+}
+.playing .picked [data-field] {
+  cursor: pointer;
+}
+.inline {
+  max-width: 100%;
+  background: #fff;
+  color: #202631;
+  text-align: center;
+}
+.card.noIcon {
+  justify-content: center;
+}
+.card.noIcon strong {
+  max-height: 125px;
+}
+.card.back:after {
+  content: "裏";
+  font-size: 12px;
+  color: #545868;
+  position: absolute;
+  left: 14px;
+  top: 12px;
+}
+.card strong:has(input),
+.card small:has(input),
+.counterName:has(input) {
+  overflow: visible;
+  max-height: none;
+}
+.hand,
+.mat {
+  border: 2px dashed var(--tone);
+  background: color-mix(in srgb, var(--tint) 55%, transparent);
+  box-shadow: none;
+}
+.caption {
+  position: absolute;
+  top: 8px;
+  left: 14px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+.cells {
+  position: absolute;
+  inset: 32px 4px 4px;
+  display: grid;
+}
+.cells i {
+  border: 1px solid var(--tone);
+  border-radius: 12px;
+  opacity: 0.45;
+  margin: 5px;
+}
+.deck,
+.deck:hover {
+  display: flex;
+  flex-direction: column;
+  background: repeating-linear-gradient(
+    45deg,
+    var(--tint),
+    var(--tint) 6px,
+    var(--shade) 6px,
+    var(--shade) 7px
+  );
+  border: 6px solid white;
+  outline: 1px solid var(--tone);
+  box-shadow:
+    0 4px white,
+    0 5px var(--tone),
+    0 9px white,
+    0 10px var(--tone),
+    0 15px 10px #18213318;
+}
+.deck svg {
+  width: 34px;
+  height: 34px;
+}
+.deck b {
+  background: white;
+  border-radius: 16px;
+  font-size: 14px;
+  padding: 5px 13px;
+}
+.marquee {
+  position: absolute;
+  border: 1.5px solid #5264ec;
+  background: #5264ec25;
+  z-index: 12;
+  pointer-events: none;
+}
+.toolbar {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: white;
+  box-shadow: 0 3px 12px #18213312;
+  padding: 4px;
+}
+.align,
+.faces {
+  font-size: 12px;
+  gap: 2px;
+}
+.faces {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+}
+.faces b {
+  color: var(--muted);
+}
+.faces button {
+  height: 25px;
+  font-size: 12px;
+  gap: 4px;
+}
+.palette {
+  gap: 6px;
+  padding: 0 10px 14px;
+}
+.palette button {
+  touch-action: none;
+  user-select: none;
+  height: 57px;
+  font-size: 11px;
+  gap: 5px;
+}
+.palette button:last-child {
+  grid-column: span 2;
+  flex-direction: row;
+}
+.palette svg {
+  width: 20px;
+  height: 20px;
+}
+.popup {
+  position: fixed;
+  width: 286px;
+  max-width: 98vw;
+  max-height: min(396px, 95dvh);
+  overflow: auto;
+  z-index: 10;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  background: white;
+  box-shadow: 0 9px 38px #121d3830;
+  font-size: 13px;
+}
+.popup > b {
+  display: block;
+  padding: 6px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.popup > button {
+  justify-content: flex-start;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.popup hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.notice {
+  pointer-events: none;
+  top: auto;
+  bottom: 72px;
+  max-height: 46px;
+  overflow: hidden;
+}
+.dark {
+  color-scheme: dark;
+}
+.dark body {
+  --ink: #e6e9f2;
+  --muted: #afb6c8;
+  --line: #3a404f;
+  background: #20242d;
+}
+.dark
+  :is(aside, .zoom, .mobileL, .mobileR, .popup, .toolbar, .modal, .history) {
+  background: #20242d;
+}
+.dark :is(article, .palette button, input, textarea, select, .notice) {
+  background: #282e3a;
+  color: var(--ink);
+  border-color: var(--line);
+}
+.dark :is(label, section .line) {
+  color: var(--muted);
+}
+.dark .outline {
+  border-color: #515b70;
+}
+.dark button:hover,
+.dark .outline:hover {
+  background: #374153;
+}
+.dark .primary:hover {
+  background: #5161f4;
+}
+.dark .active,
+.dark .active:hover {
+  background: #394270;
+  color: #d6deff;
+}
+.dark .colors button {
+  background: var(--tone);
+}
+.dark .canvas {
+  background: #090c12;
+}
+.dark .paper {
+  background-color: #151922;
+  background-image: radial-gradient(#404758 0.85px, transparent 1px);
+  border-color: #525c73;
+}
+.dark .piece:not(.text, .counter, .button.gray, .mat, .hand) {
+  color: #212636;
+}
+.dark .counter {
+  background: #282e3a;
+  border-color: #424958;
+}
+.dark .track i {
+  background: #484e5e;
+}
+.dark .score span {
+  color: var(--muted);
+}
+.dark .text.gray {
+  color: #b3baca;
+}
+.dark .mat,
+.dark .hand {
+  background: color-mix(in srgb, var(--tone) 13%, transparent);
+}
+.dark .modal p a {
+  color: #a5b4ff;
+}
+@media (max-width: 760px) {
+  .toolbar {
+    top: 51px;
+  }
+  header {
+    gap: 3px;
+    padding: 0 5px;
+  }
+  header .project {
+    max-width: 23vw;
+  }
+  .playing .notice {
+    bottom: 65px;
+  }
+  .notice {
+    left: 0;
+    width: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lift {
+    transition: none;
+  }
+}
+.packet {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  border-radius: 10px;
+  background: inherit;
+  border: 3px solid white;
+  box-shadow: 0 5px 16px #1114;
+}
+.deck {
+  gap: 18px;
+}
+.deck b {
+  order: 1;
+}
+.deck [data-field],
+.deck .inline {
+  order: 2;
+}
+.symbols button {
+  min-width: 0;
+}
+.frame .piece {
+  overflow: visible;
+}
+.deck .inline {
+  order: 2;
+}
+.dark .button.gray {
+  border: 1px solid #697285;
+}

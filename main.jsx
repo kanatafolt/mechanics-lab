@@ -32,150 +32,539 @@ import "./style.css";
 const uid = () => crypto.randomUUID();
 const blank = () => ({
   name: "無題の試作",
-  version: 1,
+  version: 2,
   id: uid(),
   elements: [],
 });
-const size = {
-  card: [204, 254],
-  counter: [204, 116],
-  token: [86, 86],
-  die: [160, 56],
-  button: [204, 54],
-  text: [430, 54],
+import { Moon, Sun, Hand, MousePointer2 } from "lucide-react";
+import {
+  sizes,
+  dimensions,
+  extent,
+  zone,
+  face,
+  inside,
+  members,
+  layout,
+  place,
+  attach,
+  align,
+  deckAction,
+} from "./board";
+import { Inspector, Palette } from "./inspector";
+import "./table.css";
+const key = "mechanics-lab:autosave";
+const read = (k) => {
+  try {
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
 };
+function restore() {
+  try {
+    const doc = parse(read(key));
+    layout(doc.elements);
+    return doc;
+  } catch {
+    return sample;
+  }
+}
+function create(type, x, y) {
+  const [w, h] = sizes[type];
+  return place(
+    {
+      id: uid(),
+      type,
+      name: types[type][0],
+      color: type === "deck" ? "violet" : "green",
+      icon: { card: "star", die: "dice", deck: "cycle" }[type] || "none",
+      text: "",
+      rules: [],
+      value: 1,
+      max: type === "die" ? 6 : 10,
+    },
+    x - w / 2,
+    y - h / 2,
+  );
+}
+function tableExample() {
+  const hand = create("hand", 810, 760),
+    deck = create("deck", 456, 394),
+    mat = create("mat", 936, 394);
+  deck.hand = hand.id;
+  const cards = ["防御", "回復", "雷撃", "連撃", "攻撃"].map((name, i) => ({
+    ...create("card", 0, 0),
+    name,
+    icon: ["shield", "heart", "bolt", "swords", "sword"][i],
+    color: ["green", "red", "yellow", "violet", "blue"][i],
+    zone: deck.id,
+    owner: deck.id,
+    back: { color: "violet", name: "", icon: "star", text: "" },
+  }));
+  return {
+    ...blank(),
+    name: "カードテーブル",
+    elements: [deck, hand, mat, ...cards],
+  };
+}
+function readView(id) {
+  try {
+    const v = JSON.parse(read("lab-view"));
+    if (
+      v?.id === id &&
+      Number.isFinite(v.zoom) &&
+      v.zoom > 0 &&
+      Array.isArray(v.pan) &&
+      v.pan.length === 2 &&
+      v.pan.every(Number.isFinite)
+    )
+      return v;
+  } catch {}
+  return { pan: [0, 0], zoom: 1 };
+}
 function App() {
-  const [doc, write] = useState(sample),
+  const [doc, write] = useState(restore),
     [session, test] = useState(null),
-    [id, select] = useState("hit"),
+    [ids, select] = useState(() =>
+      [
+        doc.elements.find((e) => e.id === "hit")?.id || doc.elements[0]?.id,
+      ].filter(Boolean),
+    ),
     [logs, log] = useState([]),
     [modal, open] = useState(""),
     [json, input] = useState(""),
     [error, warn] = useState(""),
     [panel, show] = useState(""),
-    [zoom, scale] = useState(1),
+    [zoom, scale] = useState(() => readView(doc.id).zoom),
     [fit, setFit] = useState(1),
-    [pan, move] = useState([0, 0]),
+    [pan, move] = useState(() => readView(doc.id).pan),
     [drag, preview] = useState(null),
     [copied, copy] = useState(false);
+  const [dark, theme] = useState(() => read("lab-theme") === "dark"),
+    [popup, pop] = useState(null),
+    [field, inline] = useState(null),
+    [message, say] = useState(""),
+    [grip, hold] = useState(false),
+    [saveError, failed] = useState(false);
   const board = useRef(),
     gesture = useRef(),
     past = useRef([]),
-    future = useRef([]);
+    future = useRef([]),
+    space = useRef(false),
+    pending = useRef(null),
+    latest = useRef(),
+    timer = useRef(),
+    motion = useRef(),
+    nodes = useRef(new Map());
   const data = session || doc,
     els = data.elements,
-    current = els.find((e) => e.id === id),
     z = fit * zoom;
+  const get = (id) => els.find((e) => e.id === id);
+  const hidden = (e) => get(e.zone)?.type === "deck";
+  const items = ids.map(get).filter(Boolean),
+    current = items[0],
+    id = current?.id;
+  const shown = drag?.els || els;
+  function notify(t) {
+    say(t);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => say(""), 2300);
+  }
   function change(next) {
     past.current = [...past.current.slice(-79), doc];
     future.current = [];
     write(next);
+  }
+  function commit(next) {
+    layout(next.elements);
+    if (session) test(next);
+    else change(next);
+  }
+  function mutate(fn) {
+    const next = structuredClone(data);
+    fn(next.elements);
+    commit(next);
   }
   function undo(back = true) {
     const [from, to] = back ? [past, future] : [future, past];
     if (from.current.length) {
       to.current.push(doc);
       write(from.current.pop());
+      pop(null);
+      inline(null);
     }
   }
-  function patch(key, p) {
-    const next = {
-      ...data,
-      elements: els.map((e) => (e.id === key ? { ...e, ...p } : e)),
-    };
-    session ? test(next) : change(next);
+  function patch(p) {
+    mutate((es) =>
+      es.forEach((e) => {
+        if (ids.includes(e.id)) Object.assign(e, p);
+      }),
+    );
   }
-  const edit = (p) => patch(id, p);
+  function edit(p) {
+    mutate((es) =>
+      es.forEach((e) => {
+        if (!ids.includes(e.id) || ("text" in p && e.type !== "card")) return;
+        if (e.type === "card" && e.flipped) e.back = { ...e.back, ...p };
+        else Object.assign(e, p);
+      }),
+    );
+  }
   function resetView() {
     scale(1);
     move([0, 0]);
+  }
+  function point(x, y) {
+    const r = board.current.getBoundingClientRect();
+    return [
+      810 + (x - r.left - r.width / 2 - pan[0]) / z,
+      570 + (y - r.top - r.height / 2 - pan[1]) / z,
+    ];
   }
   function center() {
     return [810 - pan[0] / z, 570 - pan[1] / z];
   }
   function focus(e) {
-    select(e.id);
+    select([e.id]);
     move([
-      (810 - e.x - size[e.type][0] / 2) * z,
-      (570 - e.y - size[e.type][1] / 2) * z,
+      (810 - e.x - extent(e)[0] / 2) * z,
+      (570 - e.y - extent(e)[1] / 2) * z,
     ]);
     show("right");
   }
-  function add(type, pos, base) {
-    if (els.length >= 150) return alert("最大 150 要素です");
-    const [w, h] = size[type],
-      [x, y] = pos || center();
-    const e = {
-      type,
-      name: types[type][0],
-      color: "green",
-      icon: type === "card" ? "star" : "none",
-      text: "",
-      rules: [],
-      value: 1,
-      max: type === "die" ? 6 : 10,
-      ...base,
-      id: uid(),
-      x: clamp(Math.round(x - w / 2), 0, 1440),
-      y: clamp(Math.round(y - h / 2), 0, 1040),
-    };
-    if (base) {
-      e.name = (base.name + " 2").slice(0, 48);
-      e.rules = structuredClone(base.rules);
-      for (const r of e.rules)
-        for (const a of [...r.conditions, ...r.effects])
-          if (a.target === base.id) a.target = e.id;
-    }
-    change({ ...doc, elements: [...els, e] });
-    select(e.id);
+  function all(es = els) {
+    if (!es.length) return resetView();
+    const bounds = ["x", "y"].map((k, i) => [
+      Math.min(...es.map((e) => e[k])),
+      Math.max(...es.map((e) => e[k] + extent(e)[i])),
+    ]);
+    const r = board.current.getBoundingClientRect(),
+      s = Math.max(
+        0.025,
+        Math.min(
+          1.5,
+          (r.width - 50) / (bounds[0][1] - bounds[0][0]),
+          (r.height - 130) / (bounds[1][1] - bounds[1][0]),
+        ),
+      );
+    scale(s / fit);
+    move(bounds.map(([a, b], i) => ((i ? 570 : 810) - (a + b) / 2) * s));
+  }
+  function zoomAt(value, x = 0, y = 0) {
+    const n = clamp(value, 0.025, 6);
+    move([x - ((x - pan[0]) * n) / zoom, y - ((y - pan[1]) * n) / zoom]);
+    scale(n);
+  }
+  function add(type, pos) {
+    if (els.length >= 150) return notify("最大 150 要素です");
+    const e = create(type, ...(pos || center()));
+    mutate((es) => {
+      es.push(e);
+      if (pos && type === "card") attach(es, [e.id], ...pos);
+    });
+    select([e.id]);
     show("");
   }
+  function duplicate() {
+    if (els.length + items.length > 150) return notify("最大 150 要素です");
+    const map = new Map(items.map((e) => [e.id, uid()]));
+    mutate((es) => {
+      for (const e of structuredClone(items)) {
+        e.id = map.get(e.id);
+        e.zone = map.get(e.zone);
+        e.owner = map.get(e.owner);
+        e.hand = map.get(e.hand) || e.hand;
+        for (const r of e.rules)
+          for (const a of [...r.conditions, ...r.effects])
+            a.target = map.get(a.target) || a.target;
+        es.push(place(e, e.x + 32, e.y + 32));
+      }
+    });
+    select([...map.values()]);
+  }
   function remove() {
-    const remaining = els.filter((e) => e.id !== id);
+    const remaining = els.filter((e) => !ids.includes(e.id));
     const refs = (r) =>
-      [...r.conditions, ...r.effects].some((a) => a.target === id);
+      [...r.conditions, ...r.effects].some((a) => ids.includes(a.target));
     if (
       remaining.some((e) => e.rules.some(refs)) &&
       !confirm("この要素を参照するルールも削除しますか？")
     )
       return;
-    change({
-      ...doc,
-      elements: remaining.map((e) => ({
-        ...e,
-        rules: e.rules.filter((r) => !refs(r)),
-      })),
-    });
-    select(null);
+    const es = structuredClone(remaining);
+    for (const e of es) {
+      for (const k of ["owner", "hand", "zone"])
+        if (ids.includes(e[k])) delete e[k];
+      e.rules = e.rules.filter((r) => !refs(r));
+    }
+    commit({ ...doc, elements: es });
+    select([]);
   }
   function toggle() {
     test(session ? null : structuredClone(doc));
     log([]);
     show("");
+    select([]);
+    inline(null);
   }
-  useEffect(() => {
-    const ro = new ResizeObserver(([{ contentRect: r }]) =>
-      setFit(Math.min(1.22, (r.width - 52) / 656, (r.height - 126) / 506)),
+  function entry(name, lines) {
+    log((old) => [{ name, lines }, ...old].slice(0, 40));
+  }
+  function run(e, delta) {
+    const result = play(data, e.id, delta);
+    commit(result.next);
+    entry(e.name, result.log);
+  }
+  function animateDeck(es, d, act) {
+    const n = members(es, d).length;
+    const card = deckAction(es, d, act);
+    if (!n && act === "draw") notify("デッキは空です");
+    else {
+      motion.current = { card: card?.id, id: d.id, x: d.x, y: d.y, act };
+      const label = { shuffle: "シャッフル", draw: "ドロー", collect: "回収" }[
+        act
+      ];
+      notify(label + " ・ " + members(es, d).length + " 枚 残り");
+      if (session) entry(d.name, [label, card?.name].filter(Boolean));
+    }
+  }
+  React.useLayoutEffect(() => {
+    const m = motion.current;
+    if (!m) return;
+    motion.current = null;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const el = nodes.current.get(m.card || m.id);
+    if (!el) return;
+    if (m.act === "shuffle") {
+      el.querySelectorAll(".packet").forEach((packet, i) => {
+        const d = i ? 1 : -1;
+        packet.animate(
+          [
+            { opacity: 0 },
+            {
+              opacity: 1,
+              translate: d * 72 + "px",
+              rotate: d * 15 + "deg",
+              offset: 0.35,
+            },
+            {
+              opacity: 1,
+              translate: -d * 30 + "px",
+              rotate: -d * 6 + "deg",
+              offset: 0.7,
+            },
+            { opacity: 0, translate: "0px" },
+          ],
+          { duration: 520, easing: "ease-in-out" },
+        );
+      });
+    }
+    const c = get(m.card);
+    el.animate(
+      c
+        ? [
+            {
+              translate: m.x - c.x + "px " + (m.y - c.y) + "px",
+              rotate: "-12deg",
+              scale: ".85",
+            },
+            { translate: "0px 0px", rotate: "0deg", scale: "1" },
+          ]
+        : [
+            { translate: "0px" },
+            { translate: "-35px", rotate: "-9deg" },
+            { translate: "32px", rotate: "7deg" },
+            { translate: "-17px" },
+            { translate: "0px", rotate: "0deg" },
+          ],
+      { duration: 390, easing: "ease-out" },
     );
-    ro.observe(board.current);
-    return () => ro.disconnect();
+  }, [data]);
+  async function action(kind, targets = ids) {
+    const first = get(targets[0]);
+    if (!first) return;
+    if (kind === "paste") {
+      try {
+        const raw = JSON.parse(await navigator.clipboard.readText());
+        if (latest.current.data !== data || latest.current.session) return;
+        const next = structuredClone(doc);
+        next.elements
+          .find((e) => e.id === first.id)
+          .rules.push(...(Array.isArray(raw) ? raw : [raw]));
+        change(parse(JSON.stringify(next)));
+        notify("ルールを追加しました");
+      } catch {
+        notify("貼り付けできません。形式・参照先・件数を確認してください");
+      }
+      return;
+    }
+    if (["row", "column", "stack"].includes(kind))
+      return mutate((es) => align(es, targets, kind));
+    if (["draw", "shuffle", "collect"].includes(kind)) {
+      const result =
+        session && kind === "draw" && first.rules.length
+          ? play(data, first.id).next
+          : structuredClone(data);
+      animateDeck(
+        result.elements,
+        result.elements.find((a) => a.id === first.id),
+        kind,
+      );
+      commit(result);
+      return;
+    }
+    if (kind === "flip" || kind === "rotate" || kind === "tap") {
+      const next = structuredClone(data);
+      for (const e of next.elements.filter(
+        (a) => targets.includes(a.id) && a.type === "card",
+      )) {
+        if (kind === "flip") e.flipped = !e.flipped;
+        else {
+          const [w, h] = extent(e);
+          e.angle = ((e.angle || 0) + 90) % 360;
+          place(e, e.x + (w - h) / 2, e.y + (h - w) / 2);
+        }
+      }
+      if (kind === "tap" && session && first.rules.length) {
+        const r = play(next, first.id);
+        entry(first.name, r.log);
+        commit(r.next);
+      } else commit(next);
+    }
+  }
+  function cancelClick() {
+    clearTimeout(pending.current?.timer);
+    pending.current = null;
+  }
+  function tap(e, g) {
+    if (!["deck", "card"].includes(e.type)) {
+      if (!session && g.field) inline(g.field);
+      else if (!session && g.icon) pop({ ...g, kind: "palette" });
+      else if (session) run(e);
+      else show("right");
+      return;
+    }
+    if (pending.current?.id === e.id) {
+      cancelClick();
+      action(e.type === "card" ? "flip" : "collect", [e.id]);
+      return;
+    }
+    const fire = () => {
+      pending.current = null;
+      if (!get(e.id) || latest.current.data !== data) return;
+      if (!session && g.field) inline(g.field);
+      else if (!session && g.icon) pop({ x: g.x, y: g.y, kind: "palette" });
+      else action(e.type === "card" ? "tap" : "draw", [e.id]);
+    };
+    pending.current = {
+      id: e.id,
+      fire,
+      timer: setTimeout(() => latest.current.firePending(), 275),
+    };
+  }
+  function firePending() {
+    const p = pending.current;
+    cancelClick();
+    p?.fire();
+  }
+  latest.current = { zoom, zoomAt, firePending, data, session };
+  useEffect(() => {
+    try {
+      localStorage.setItem(key, JSON.stringify(doc));
+      failed(false);
+    } catch {
+      failed(true);
+    }
+  }, [doc]);
+  useEffect(() => {
+    if (!session)
+      try {
+        localStorage.setItem(
+          "lab-view",
+          JSON.stringify({ id: doc.id, pan, zoom }),
+        );
+      } catch {}
+  }, [session, doc.id, pan, zoom]);
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", dark);
+    try {
+      localStorage.setItem("lab-theme", dark ? "dark" : "light");
+    } catch {}
+  }, [dark]);
+  useEffect(() => {
+    const el = board.current;
+    const ro = new ResizeObserver(([{ contentRect: r }]) =>
+      setFit(
+        Math.max(
+          0.15,
+          Math.min(1.22, (r.width - 52) / 656, (r.height - 126) / 506),
+        ),
+      ),
+    );
+    ro.observe(el);
+    const wheel = (ev) => {
+      ev.preventDefault();
+      if (gesture.current) return;
+      const r = el.getBoundingClientRect();
+      latest.current.zoomAt(
+        latest.current.zoom *
+          Math.exp(
+            -clamp(ev.deltaY * (ev.deltaMode ? 16 : 1), -300, 300) * 0.0016,
+          ),
+        ev.clientX - r.left - r.width / 2,
+        ev.clientY - r.top - r.height / 2,
+      );
+    };
+    const menu = (ev) => ev.preventDefault();
+    function outside(ev) {
+      if (!ev.target.closest(".popup")) pop(null);
+      if (!ev.target.closest(".inline")) inline(null);
+      if (
+        pending.current &&
+        ev.target.closest("[data-key]")?.dataset.key !== pending.current.id
+      ) {
+        if (ev.target.closest("header")) cancelClick();
+        else firePending();
+      }
+    }
+    el.addEventListener("wheel", wheel, { passive: false });
+    document.addEventListener("contextmenu", menu);
+    document.addEventListener("pointerdown", outside, true);
+    return () => {
+      ro.disconnect();
+      el.removeEventListener("wheel", wheel);
+      document.removeEventListener("contextmenu", menu);
+      document.removeEventListener("pointerdown", outside, true);
+    };
   }, []);
   useEffect(() => {
-    function key(ev) {
+    function keyDown(ev) {
+      if (ev.key === "Escape") {
+        cancelClick();
+        pop(null);
+        open("");
+        show("");
+        inline(null);
+        select([]);
+        return;
+      }
       if (modal || ev.target.matches("input,textarea,select") || ev.isComposing)
         return;
-      if (ev.key === "Escape") {
-        if (panel) show("");
-        else if (session) toggle();
-        else select(null);
+      if (ev.code === "Space") {
+        space.current = true;
+        ev.preventDefault();
       }
-      if (session) return;
-      if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "z") {
+      if (
+        !session &&
+        (ev.metaKey || ev.ctrlKey) &&
+        ev.key.toLowerCase() === "z"
+      ) {
         ev.preventDefault();
         undo(!ev.shiftKey);
       }
       if (!current) return;
-      if (["Backspace", "Delete"].includes(ev.key)) remove();
+      if (!session && ["Backspace", "Delete"].includes(ev.key)) remove();
       const step = ev.shiftKey ? 10 : 1;
       const d = {
         ArrowLeft: [-step, 0],
@@ -185,72 +574,409 @@ function App() {
       }[ev.key];
       if (d) {
         ev.preventDefault();
-        edit({
-          x: clamp(current.x + d[0], 0, 1440),
-          y: clamp(current.y + d[1], 0, 1040),
-        });
+        mutate((es) =>
+          es
+            .filter((e) => ids.includes(e.id) && !ids.includes(e.zone))
+            .forEach((e) => {
+              delete e.zone;
+              place(e, e.x + d[0], e.y + d[1]);
+            }),
+        );
       }
     }
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
+    const up = (e) => {
+      if (e.code === "Space" || e.type === "blur") space.current = false;
+    };
+    window.addEventListener("keydown", keyDown);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", up);
+    return () => {
+      window.removeEventListener("keydown", keyDown);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", up);
+    };
   });
-  function run(e, delta) {
-    const result = play(data, e.id, delta);
-    test(result.next);
-    log([{ name: e.name, lines: result.log }, ...logs].slice(0, 40));
-  }
   function start(ev, e) {
-    if (ev.button !== 0 || ev.target.closest("button")) return;
+    if (ev.button === 2 || ev.target.closest("button,input")) return;
     ev.stopPropagation();
     ev.currentTarget.setPointerCapture(ev.pointerId);
-    gesture.current = { e, x: ev.clientX, y: ev.clientY, pan };
-    if (e && !session) select(e.id);
+    const x = ev.clientX,
+      y = ev.clientY;
+    const additive = ev.shiftKey || ev.ctrlKey || ev.metaKey;
+    const selected = e && ids.includes(e.id);
+    const direct = !session && selected && items.length === 1;
+    const group = e
+      ? selected
+        ? ids
+        : additive
+          ? [...ids, e.id]
+          : [e.id]
+      : [];
+    const g = (gesture.current = {
+      e,
+      x,
+      y,
+      group,
+      additive,
+      selected,
+      origin: pan,
+      pan: space.current || grip || ev.button === 1,
+      handle: ev.target.dataset.handle,
+      field: direct && ev.target.closest("[data-field]")?.dataset.field,
+      icon: direct && !!ev.target.closest("svg"),
+      last: [x, y],
+      direction: 0,
+      turns: 0,
+      time: performance.now(),
+    });
+    if (!g.pan && e) select(group);
   }
   function travel(ev, done) {
     const g = gesture.current;
     if (!g) return;
-    const dx = ev.clientX - g.x,
-      dy = ev.clientY - g.y,
+    const x = ev.clientX,
+      y = ev.clientY,
+      dx = x - g.x,
+      dy = y - g.y,
       e = g.e;
     if (Math.hypot(dx, dy) > 4) g.moved = true;
     if (g.moved) {
-      if (!e) move([g.pan[0] + dx, g.pan[1] + dy]);
-      else {
-        const p = {
-          x: clamp(Math.round(e.x + dx / z), 0, 1440),
-          y: clamp(Math.round(e.y + dy / z), 0, 1040),
+      cancelClick();
+      if (g.pan) move([g.origin[0] + dx, g.origin[1] + dy]);
+      else if (!e) {
+        const [a, b] = point(g.x, g.y),
+          [c, d] = point(x, y);
+        const rect = {
+          x: Math.min(a, c),
+          y: Math.min(b, d),
+          w: Math.abs(c - a),
+          h: Math.abs(d - b),
         };
-        if (done) patch(e.id, p);
-        else preview({ ...p, id: e.id });
+        const hits = els.filter(
+          (t) =>
+            !hidden(t) &&
+            t.x <= rect.x + rect.w &&
+            t.x + extent(t)[0] >= rect.x &&
+            t.y <= rect.y + rect.h &&
+            t.y + extent(t)[1] >= rect.y,
+        );
+        select([
+          ...new Set([...(g.additive ? ids : []), ...hits.map((t) => t.id)]),
+        ]);
+        preview({ rect });
+      } else {
+        const es = structuredClone(els),
+          target = es.find((t) => t.id === e.id);
+        if (g.handle) {
+          const l = g.handle.includes("l"),
+            t = g.handle.includes("t"),
+            [w, h] = extent(e),
+            rot = e.angle % 180;
+          const nw = clamp(
+              Math.round(w + (l ? -dx : dx) / z),
+              64,
+              rot ? 4200 : 4800,
+            ),
+            nh = clamp(
+              Math.round(h + (t ? -dy : dy) / z),
+              48,
+              rot ? 4800 : 4200,
+            );
+          target.w = rot ? nh : nw;
+          target.h = rot ? nw : nh;
+          place(target, e.x + (l ? w - nw : 0), e.y + (t ? h - nh : 0));
+        } else {
+          if (e.type === "deck") {
+            const sx = x - g.last[0],
+              sy = y - g.last[1],
+              dir =
+                Math.abs(sx) > Math.abs(sy) ? Math.sign(sx) : Math.sign(sy) * 2;
+            if (Math.max(Math.abs(sx), Math.abs(sy)) > 18) {
+              if (performance.now() - g.time > 380) g.turns = 0;
+              if (dir === -g.direction) g.turns++;
+              g.direction = dir;
+              g.last = [x, y];
+              g.time = performance.now();
+              if (g.turns >= 3) g.shuffle = true;
+            }
+          }
+          for (const a of es.filter(
+            (t) => g.group.includes(t.id) && !g.group.includes(t.zone),
+          )) {
+            delete a.zone;
+            delete a.slot;
+            place(a, a.x + dx / z, a.y + dy / z);
+          }
+          if (done) {
+            if (g.shuffle) {
+              place(target, e.x, e.y);
+              animateDeck(es, target, "shuffle");
+            }
+            const [px, py] = point(x, y);
+            attach(es, g.group, px, py);
+          }
+        }
+        if (done) commit({ ...data, elements: es });
+        else preview({ els: layout(es), group: g.group, shuffle: g.shuffle });
       }
-    } else if (done) {
+    } else if (done && !g.pan && !g.handle) {
       if (!e) {
-        select(null);
+        select([]);
         show("");
-      } else if (session) run(e);
-      else show("right");
+      } else if (g.additive)
+        select(g.selected ? ids.filter((i) => i !== e.id) : g.group);
+      else {
+        select([e.id]);
+        tap(e, g);
+      }
     }
     if (done) {
       gesture.current = null;
       preview(null);
     }
   }
+  function context(ev, e) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    cancelClick();
+    if (!e) {
+      pop(null);
+      return;
+    }
+    if (!ids.includes(e.id)) select([e.id]);
+    pop({ kind: "menu", x: ev.clientX, y: ev.clientY, id: e.id });
+  }
   function load(d) {
+    d = structuredClone(d);
+    layout(d.elements);
     change(d);
-    select(d.elements[0]?.id);
+    select(d.elements.slice(0, 1).map((e) => e.id));
     open("");
     show("");
-    resetView();
+    if (!d.elements.length) resetView();
+    else all(d.elements);
   }
-  const jsonText = JSON.stringify(doc, null, 2);
+  const jsonText = React.useMemo(() => JSON.stringify(doc, null, 2), [doc]);
   function dialog(name) {
     warn("");
     copy(false);
     input(jsonText);
     open(name);
   }
-  const selected = current && types[current.type],
-    LayerIcon = selected?.[1];
+  function renderPiece(e, ghost = false) {
+    const parent = shown.find((t) => t.id === e.zone);
+    if (parent?.type === "deck") return null;
+    const selected = ids.includes(e.id) && !ghost;
+    const [w, h] = dimensions(e),
+      [bw, bh] = extent(e),
+      [ow, oh] = zone(e) && e.type !== "deck" ? [w, h] : sizes[e.type];
+    const f = face(e);
+    return (
+      <div
+        key={e.id}
+        ref={(node) => {
+          if (node) nodes.current.set(e.id, node);
+          else nodes.current.delete(e.id);
+        }}
+        data-key={e.id}
+        role="button"
+        tabIndex={ghost ? -1 : 0}
+        aria-label={f.name || types[e.type][0]}
+        className={[
+          "frame",
+          zone(e) ? "container" : "",
+          parent?.type === "hand" ? "inHand" : "",
+          drag?.group?.includes(e.id) || ghost ? "moving" : "",
+          selected ? "picked" : "",
+        ].join(" ")}
+        style={{ left: e.x - 810, top: e.y - 570, width: bw, height: bh }}
+        onPointerDown={(ev) => start(ev, e)}
+        onContextMenu={(ev) => context(ev, e)}
+        onKeyDown={(ev) => {
+          if (ev.target === ev.currentTarget && ev.key === "Enter") {
+            select([e.id]);
+            tap(e, {});
+          }
+        }}
+      >
+        <div className="lift">
+          <div
+            className={[
+              "piece",
+              e.type,
+              f.color,
+              e.icon === "none" ? "plain" : "",
+              f.icon === "none" ? "noIcon" : "",
+              f.flipped ? "back" : "",
+            ].join(" ")}
+            style={{
+              width: ow,
+              height: oh,
+              left: (bw - ow) / 2,
+              top: (bh - oh) / 2,
+              transform:
+                "rotate(" +
+                (e.angle || 0) +
+                "deg) scale(" +
+                w / ow +
+                "," +
+                h / oh +
+                ")",
+            }}
+          >
+            {e.type === "deck" && (
+              <>
+                <i className="packet" />
+                <i className="packet" />
+              </>
+            )}
+            <Piece
+              e={f}
+              count={zone(e) ? members(shown, e).length : 0}
+              active={!!session}
+              field={selected && items.length === 1 ? field : null}
+              finish={() => inline(null)}
+              edit={edit}
+              run={(delta) => run(e, delta)}
+            />
+          </div>
+          {selected && (
+            <div className="handles">
+              {!session &&
+                items.length === 1 &&
+                ["tl", "tr", "bl", "br"].map((h) => (
+                  <i key={h} data-handle={h} />
+                ))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+  function menu() {
+    if (!popup || !current) return;
+    const e = get(popup.id) || current;
+    const single = items.length === 1;
+    const cmd = (name, fn) => (
+      <button
+        onClick={() => {
+          pop(null);
+          fn();
+        }}
+      >
+        {name}
+      </button>
+    );
+    return (
+      <div
+        className="popup"
+        style={{
+          left: clamp(popup.x, 4, innerWidth - 294),
+          top: clamp(popup.y, 4, innerHeight - 400),
+        }}
+      >
+        {popup.kind === "palette" ? (
+          <Palette items={items} edit={edit} />
+        ) : (
+          <>
+            <b>
+              {single
+                ? face(e).name || types[e.type][0]
+                : items.length + " 件選択"}
+            </b>
+            {items.some((a) => a.type === "card") && (
+              <>
+                {cmd("時計回りに 90° 回転", () => action("rotate"))}
+                {cmd("裏返す", () => action("flip"))}
+                {els
+                  .filter((t) => zone(t) && !ids.includes(t.id))
+                  .map((t) => (
+                    <button
+                      key={t.id}
+                      onClick={() => {
+                        mutate((es) => attach(es, ids, t.x, t.y, t));
+                        pop(null);
+                      }}
+                    >
+                      {t.name} に移す
+                    </button>
+                  ))}
+                {cmd("置き場から取り出す", () =>
+                  mutate((es) => attach(es, ids, -9999, -9999)),
+                )}
+              </>
+            )}
+            {e.type === "deck" && (
+              <>
+                {cmd("ドロー", () => action("draw", [e.id]))}
+                {cmd("すべて回収", () => action("collect", [e.id]))}
+                {cmd("シャッフル", () => action("shuffle", [e.id]))}
+              </>
+            )}
+            {session && (
+              <>
+                {cmd(e.type === "die" ? "ダイスを振る" : "ルールを実行", () =>
+                  run(e),
+                )}
+                {numeric(e) && (
+                  <>
+                    {cmd("値を増やす", () => run(e, 1))}
+                    {cmd("値を減らす", () => run(e, -1))}
+                  </>
+                )}
+              </>
+            )}
+            {!single && alignTools()}
+            {!session && (
+              <>
+                <hr />
+                {cmd("テキストを編集", () => {
+                  if (single && !hidden(e)) inline("name");
+                  else {
+                    show("right");
+                    requestAnimationFrame(() =>
+                      document.querySelector('[aria-label="名前"]')?.focus(),
+                    );
+                  }
+                })}
+                {single &&
+                  e.type === "card" &&
+                  !hidden(e) &&
+                  cmd("説明を編集", () => inline("text"))}
+                <button onClick={() => pop({ ...popup, kind: "palette" })}>
+                  アイコン・カラーを編集
+                </button>
+                {cmd("プロパティを開く", () => show("right"))}
+                {cmd("複製", duplicate)}
+                {cmd("削除", remove)}
+              </>
+            )}
+          </>
+        )}
+      </div>
+    );
+  }
+  function alignTools() {
+    return (
+      <div className="align flex">
+        {[
+          ["row", "横一列"],
+          ["column", "縦一列"],
+          ["stack", "重ねる"],
+        ].map(([k, n]) => (
+          <button
+            key={k}
+            onClick={() => {
+              action(k);
+              pop(null);
+            }}
+          >
+            {n}
+          </button>
+        ))}
+      </div>
+    );
+  }
   return (
     <>
       <header>
@@ -282,6 +1008,11 @@ function App() {
           </div>
         )}
         <div className="spacer" />
+        <Tool
+          title={dark ? "ライトモード" : "ダークモード"}
+          icon={dark ? Sun : Moon}
+          onClick={() => theme(!dark)}
+        />
         <Tool
           title="使い方"
           icon={CircleHelp}
@@ -327,12 +1058,44 @@ function App() {
             <div className="palette">
               {Object.entries(types).map(([type, [name, I]]) => (
                 <button
-                  draggable
                   key={type}
-                  onDragStart={(ev) =>
-                    ev.dataTransfer.setData("lab/type", type)
-                  }
-                  onClick={() => add(type)}
+                  onPointerDown={(ev) => {
+                    if (ev.button !== 0) return;
+                    ev.currentTarget.setPointerCapture(ev.pointerId);
+                    gesture.current = { type, x: ev.clientX, y: ev.clientY };
+                  }}
+                  onPointerMove={(ev) => {
+                    const g = gesture.current;
+                    if (g?.type !== type) return;
+                    if (Math.hypot(ev.clientX - g.x, ev.clientY - g.y) > 4)
+                      g.moved = true;
+                    if (g.moved)
+                      preview({
+                        ghost: create(type, ...point(ev.clientX, ev.clientY)),
+                      });
+                  }}
+                  onPointerUp={(ev) => {
+                    const g = gesture.current;
+                    if (g?.type !== type) return;
+                    gesture.current = null;
+                    preview(null);
+                    const r = board.current.getBoundingClientRect();
+                    if (!g.moved) add(type);
+                    else if (
+                      ev.clientX >= r.left &&
+                      ev.clientX <= r.right &&
+                      ev.clientY >= r.top &&
+                      ev.clientY <= r.bottom
+                    )
+                      add(type, point(ev.clientX, ev.clientY));
+                  }}
+                  onPointerCancel={() => {
+                    gesture.current = null;
+                    preview(null);
+                  }}
+                  onClick={(ev) => {
+                    if (!ev.detail) add(type);
+                  }}
                 >
                   <I />
                   {name}
@@ -351,15 +1114,27 @@ function App() {
                 return (
                   <button
                     key={e.id}
-                    className={e.color + (e.id === id ? " active" : "")}
-                    onClick={() => {
-                      select(e.id);
+                    className={
+                      face(e).color + (ids.includes(e.id) ? " active" : "")
+                    }
+                    onClick={(ev) => {
+                      select(
+                        ev.shiftKey || ev.ctrlKey || ev.metaKey
+                          ? ids.includes(e.id)
+                            ? ids.filter((i) => i !== e.id)
+                            : [...ids, e.id]
+                          : [e.id],
+                      );
                       show("right");
                     }}
+                    onContextMenu={(ev) => context(ev, e)}
                     onDoubleClick={() => focus(e)}
                   >
                     <I />
-                    <span>{e.name || types[e.type][0]}</span>
+                    <span>
+                      {hidden(e) ? "↳ " : ""}
+                      {e.name || types[e.type][0]}
+                    </span>
                     <i />
                   </button>
                 );
@@ -368,7 +1143,7 @@ function App() {
           </aside>
         )}
         <div
-          className="canvas"
+          className={"canvas " + (grip ? "grip" : "")}
           ref={board}
           onPointerDown={(ev) => start(ev, null)}
           onPointerMove={(ev) => travel(ev, false)}
@@ -377,19 +1152,6 @@ function App() {
             gesture.current = null;
             preview(null);
           }}
-          onDragOver={(ev) => ev.preventDefault()}
-          onDrop={(ev) => {
-            ev.preventDefault();
-            const type = ev.dataTransfer.getData("lab/type");
-            if (session || !Object.hasOwn(types, type)) return;
-            const r = board.current.getBoundingClientRect(),
-              [x, y] = center();
-            add(type, [
-              x + (ev.clientX - r.left - r.width / 2) / z,
-              y + (ev.clientY - r.top - r.height / 2) / z,
-            ]);
-          }}
-          style={{ backgroundPosition: pan[0] + "px " + pan[1] + "px" }}
         >
           {!session && (
             <Tool
@@ -412,98 +1174,66 @@ function App() {
                 "translate(" + pan[0] + "px," + pan[1] + "px) scale(" + z + ")",
             }}
           >
-            {els.map((e) => {
-              const pos = drag?.id === e.id ? drag : e;
-              return (
-                <div
-                  key={e.id}
-                  role="button"
-                  tabIndex="0"
-                  aria-label={e.name}
-                  onKeyDown={(ev) => {
-                    if (
-                      ev.target === ev.currentTarget &&
-                      ["Enter", " "].includes(ev.key)
-                    ) {
-                      ev.preventDefault();
-                      if (session) run(e);
-                      else {
-                        select(e.id);
-                        show("right");
-                      }
-                    }
-                  }}
-                  className={[
-                    "piece",
-                    e.type,
-                    e.color,
-                    !session && id === e.id ? "selected" : "",
-                    drag?.id === e.id ? "drag" : "",
-                  ].join(" ")}
-                  style={{
-                    left: pos.x - 810,
-                    top: pos.y - 570,
-                    width: size[e.type][0],
-                    height: size[e.type][1],
-                  }}
-                  onPointerDown={(ev) => start(ev, e)}
-                >
-                  <Piece e={e} active={!!session} run={(d) => run(e, d)} />
-                  {!session && id === e.id && (
-                    <div className="handles">
-                      <i />
-                      <i />
-                      <i />
-                      <i />
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+            <div
+              className="paper"
+              style={{ backgroundSize: 20 / z + "px " + 20 / z + "px" }}
+            />
+            {shown.map((e) => renderPiece(e))}
+            {drag?.ghost && renderPiece(drag.ghost, true)}
+            {drag?.rect && (
+              <div
+                className="marquee"
+                style={{
+                  left: drag.rect.x - 810,
+                  top: drag.rect.y - 570,
+                  width: drag.rect.w,
+                  height: drag.rect.h,
+                }}
+              />
+            )}
           </div>
-          {!els.length && (
+          {!els.length && !drag && (
             <p className="empty">「要素を追加」から配置してみましょう</p>
           )}
+          {items.length > 1 && <div className="toolbar">{alignTools()}</div>}
           <div className="zoom flex">
+            <Tool
+              title="範囲選択"
+              icon={MousePointer2}
+              className={!grip ? "active" : ""}
+              onClick={() => hold(false)}
+            />
+            <Tool
+              title="視点移動"
+              icon={Hand}
+              className={grip ? "active" : ""}
+              onClick={() => hold(true)}
+            />
+            <i />
             <Tool
               title="縮小"
               icon={Minus}
-              onClick={() => scale(Math.max(0.3, zoom - 0.1))}
+              onClick={() => zoomAt(zoom / 1.15)}
             />
             <button onClick={resetView}>{Math.round(zoom * 100)}%</button>
             <Tool
               title="拡大"
               icon={Plus}
-              onClick={() => scale(Math.min(3, zoom + 0.1))}
+              onClick={() => zoomAt(zoom * 1.15)}
             />
             <i />
-            <Tool
-              title="全体を表示"
-              icon={Scan}
-              onClick={() => {
-                if (!els.length) return resetView();
-                const bounds = ["x", "y"].map((k, i) => [
-                  Math.min(...els.map((e) => e[k])),
-                  Math.max(...els.map((e) => e[k] + size[e.type][i])),
-                ]);
-                const r = board.current.getBoundingClientRect(),
-                  s = Math.min(
-                    1.5,
-                    (r.width - 50) / (bounds[0][1] - bounds[0][0]),
-                    (r.height - 130) / (bounds[1][1] - bounds[1][0]),
-                  );
-                scale(s / fit);
-                move(
-                  bounds.map(
-                    ([a, b], i) => ((i ? 570 : 810) - (a + b) / 2) * s,
-                  ),
-                );
-              }}
-            />
+            <Tool title="全体を表示" icon={Scan} onClick={() => all()} />
           </div>
-          {session && logs.length > 0 && (
+          {(message ||
+            saveError ||
+            drag?.shuffle ||
+            (session && logs.length > 0)) && (
             <div className="notice">
-              {logs[0].name}　{logs[0].lines.join("　")}
+              {saveError
+                ? "一時保存できません。JSON を書き出してください"
+                : drag?.shuffle
+                  ? "離してシャッフル"
+                  : message || logs[0]?.name + "　" + logs[0]?.lines.join("　")}
             </div>
           )}
         </div>
@@ -520,7 +1250,7 @@ function App() {
               <div className="pad">
                 {!logs.length && (
                   <p>
-                    要素をクリックしてルールを実行。ドラッグで自由に移動できます。
+                    右クリックで操作一覧を表示。ダブルクリックでカードを裏返し、デッキを回収できます。
                   </p>
                 )}
                 {logs.map((l, i) => (
@@ -534,126 +1264,23 @@ function App() {
               </div>
             </>
           ) : (
-            <>
-              <h3>
-                <SlidersHorizontal />
-                プロパティ
-                <div className="spacer" />
-                {current && (
-                  <>
-                    <Tool
-                      title="複製"
-                      icon={Copy}
-                      onClick={() =>
-                        add(
-                          current.type,
-                          [
-                            current.x + size[current.type][0] / 2 + 26,
-                            current.y + size[current.type][1] / 2 + 26,
-                          ],
-                          current,
-                        )
-                      }
-                    />
-                    <Tool title="削除" icon={Trash2} onClick={remove} />
-                  </>
-                )}
-              </h3>
-              {!current ? (
-                <p className="pad">編集する要素を選択してください。</p>
-              ) : (
-                <>
-                  <div className="pad">
-                    <label>
-                      <LayerIcon />
-                      {selected[0]}名
-                    </label>
-                    <input
-                      maxLength="48"
-                      value={current.name}
-                      onChange={(ev) => edit({ name: ev.target.value })}
-                    />
-                    {current.type === "card" && (
-                      <>
-                        <label>説明</label>
-                        <input
-                          maxLength="180"
-                          value={current.text}
-                          onChange={(ev) => edit({ text: ev.target.value })}
-                        />
-                      </>
-                    )}
-                    {numeric(current) && (
-                      <div className="flex">
-                        {["value", "max"].map((k) => (
-                          <div key={k}>
-                            <label>{k === "value" ? "初期値" : "最大値"}</label>
-                            <Num
-                              value={current[k]}
-                              min={
-                                k === "max" || current.type === "die" ? 1 : 0
-                              }
-                              max={k === "max" ? 99999 : current.max}
-                              onChange={(v) =>
-                                edit(
-                                  k === "max"
-                                    ? {
-                                        max: v,
-                                        value: Math.min(current.value, v),
-                                      }
-                                    : { value: v },
-                                )
-                              }
-                            />
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    <label>カラー</label>
-                    <div className="flex colors">
-                      {Object.entries(colors).map(([c, n]) => (
-                        <button
-                          title={n}
-                          key={c}
-                          className={c + (current.color === c ? " chosen" : "")}
-                          onClick={() => edit({ color: c })}
-                        />
-                      ))}
-                    </div>
-                    {current.type !== "die" && (
-                      <>
-                        <label>アイコン</label>
-                        <div className="flex symbols">
-                          {Object.entries(icons).map(([icon, I]) => (
-                            <Tool
-                              title={icon}
-                              key={icon}
-                              icon={I}
-                              className={current.icon === icon ? "active" : ""}
-                              onClick={() => edit({ icon })}
-                            />
-                          ))}
-                        </div>
-                      </>
-                    )}
-                  </div>
-                  <h3>
-                    <Workflow />
-                    ルール <small>{current.rules.length}</small>
-                  </h3>
-                  <div className="pad">
-                    <Rules
-                      rules={current.rules}
-                      targets={els.filter(numeric)}
-                      update={edit}
-                    />
-                  </div>
-                </>
-              )}
-            </>
+            <Inspector
+              {...{
+                items,
+                els,
+                edit,
+                patch,
+                action,
+                notify,
+                remove,
+                duplicate,
+                select,
+              }}
+            />
           )}
         </aside>
       </main>
+      {menu()}
       {modal && (
         <div
           className="shade"
@@ -680,15 +1307,28 @@ function App() {
                     <Plus />
                     白紙から作る
                   </button>
+                  <button
+                    className="outline"
+                    onClick={() => load(tableExample())}
+                  >
+                    カードテーブル
+                  </button>
                   <button className="outline" onClick={() => load(sample)}>
-                    サンプルを開く
+                    コンボバトル
                   </button>
                 </div>
               </>
             ) : modal === "使い方" ? (
               <>
                 <p>
-                  プロジェクト名から白紙の試作を作成できます。要素をクリックまたはドラッグして追加し、位置は矢印キーでも調整できます。空白をドラッグすると視点が移動します。
+                  プロジェクト名から白紙の試作を作成できます。要素をクリックまたはドラッグして追加し、位置は矢印キーでも調整できます。空白をドラッグして範囲選択、Shift
+                  で追加選択。ホイールで拡大縮小、スペース＋ドラッグまたは手のアイコンで視点を移動します。
+                </p>
+                <p>
+                  右クリックで操作一覧。選択済みの文字やアイコンをクリックするとその場で編集できます。四隅をドラッグしてサイズを変更します。
+                </p>
+                <p>
+                  カードはクリックで回転、ダブルクリックで反転。プレイマット・手札・デッキにドラッグして配置します。デッキはクリックでドロー、ダブルクリックで回収、左右に振って離すとシャッフルします。
                 </p>
                 <p>
                   ルールはクリック時に上から順に判定し、すべての条件を満たすと効果を順に実行します。カード左上の数字は最初のルールにある最初の「≥」の値です。説明文は自由に編集できます。
@@ -698,8 +1338,8 @@ function App() {
                   連撃」でコンボが発動します。ターン終了で行動ポイントが回復します。
                 </p>
                 <p>
-                  プレイ中はコマの移動や数値の手動変更も可能です。編集に戻ると初期状態に戻ります。再読み込みで編集内容は消えるため、JSON
-                  を書き出してください。
+                  プレイ中はコマの移動や数値の手動変更も可能です。編集に戻ると初期状態に戻ります。編集内容はこのブラウザに一時保存します。長期保存には
+                  JSON を書き出してください。
                 </p>
               </>
             ) : (
@@ -707,7 +1347,7 @@ function App() {
                 <p>
                   編集内容を書き出すか、JSON を貼り付けて読み込めます。{" "}
                   <a href="./mechanics.schema.json" download>
-                    スキーマ v1
+                    スキーマ v2
                   </a>
                 </p>
                 <div className="flex">

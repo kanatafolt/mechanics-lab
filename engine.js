@@ -5,6 +5,7 @@ export const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 export const numeric = (e) => ["counter", "die"].includes(e.type);
 export function parse(text) {
   const data = JSON.parse(text);
+  if (data?.version === 1) data.version = 2;
   if (!validate(data)) {
     const err = validate.errors[0];
     throw Error(
@@ -32,6 +33,17 @@ export function parse(text) {
         if (!targets.has(a.target))
           throw Error(e.id + " の参照先が無効です: " + a.target);
       }
+  const byId = new Map(data.elements.map((e) => [e.id, e.type]));
+  for (const e of data.elements) {
+    if (
+      (e.zone &&
+        (e.type !== "card" ||
+          !["deck", "mat", "hand"].includes(byId.get(e.zone)))) ||
+      (e.owner && (e.type !== "card" || byId.get(e.owner) !== "deck")) ||
+      (e.hand && (e.type !== "deck" || byId.get(e.hand) !== "hand"))
+    )
+      throw Error(e.id + " の配置先が無効です");
+  }
   return data;
 }
 const compare = {

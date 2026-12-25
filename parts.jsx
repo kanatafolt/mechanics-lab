@@ -1,5 +1,9 @@
 import React from "react";
 import {
+  Grid3X3,
+  GalleryHorizontalEnd,
+  Layers,
+  Copy,
   RectangleVertical,
   Hash,
   MousePointer2,
@@ -29,6 +33,9 @@ export const types = {
   token: ["コマ", Circle],
   text: ["テキスト", Type],
   die: ["ダイス", Dices],
+  mat: ["プレイマット", Grid3X3],
+  hand: ["手札", GalleryHorizontalEnd],
+  deck: ["デッキ", Layers],
 };
 export const icons = {
   sword: Sword,
@@ -39,6 +46,7 @@ export const icons = {
   shield: Shield,
   cycle: RefreshCw,
   star: Star,
+  dice: Dices,
   none: Ban,
 };
 export const colors = {
@@ -121,17 +129,68 @@ function Art({ icon }) {
     </svg>
   );
 }
-export function Piece({ e, run, active }) {
+export function Piece({ e, run, active, count, field, edit, finish }) {
   const Icon = icons[e.icon],
     symbol = e.icon !== "none" && <Icon />;
+  const label = (k = "name") =>
+    field === k ? (
+      <input
+        className="inline"
+        autoFocus
+        onFocus={(ev) => ev.target.select()}
+        onBlur={finish}
+        onKeyDown={(ev) => {
+          if (
+            !ev.nativeEvent.isComposing &&
+            ["Enter", "Escape"].includes(ev.key)
+          )
+            finish();
+        }}
+        maxLength={k === "name" ? 48 : 180}
+        value={e[k]}
+        onChange={(ev) => edit({ [k]: ev.target.value })}
+      />
+    ) : (
+      <span data-field={k}>{e[k]}</span>
+    );
+  if (e.type === "deck")
+    return (
+      <>
+        {symbol}
+        {label()}
+        <b>{count} 枚</b>
+      </>
+    );
+  if (["hand", "mat"].includes(e.type))
+    return (
+      <>
+        <div className="caption">
+          {symbol}
+          {label()} ・ {count} 枚
+        </div>
+        {e.type === "mat" && (
+          <div
+            className="cells"
+            style={{
+              gridTemplateColumns: "repeat(" + (e.cols || 3) + ",1fr)",
+              gridTemplateRows: "repeat(" + (e.rows || 1) + ",1fr)",
+            }}
+          >
+            {Array.from({ length: (e.rows || 1) * (e.cols || 3) }, (_, i) => (
+              <i key={i} />
+            ))}
+          </div>
+        )}
+      </>
+    );
   if (e.type === "card") {
     const cost = e.rules[0]?.conditions.find((a) => a.op === ">=");
     return (
       <>
-        {cost && <b className="cost">{cost.value}</b>}
-        <Art icon={e.icon} />
-        <strong>{e.name}</strong>
-        <small>{e.text}</small>
+        {!e.flipped && cost && <b className="cost">{cost.value}</b>}
+        {e.icon !== "none" && <Art icon={e.icon} />}
+        <strong>{label()}</strong>
+        <small>{label("text")}</small>
       </>
     );
   }
@@ -140,7 +199,7 @@ export function Piece({ e, run, active }) {
       <>
         <div className="counterName">
           {symbol}
-          {e.name}
+          {label()}
         </div>
         <div className="score">
           {active && (
@@ -168,18 +227,18 @@ export function Piece({ e, run, active }) {
   if (e.type === "die")
     return (
       <>
-        <Dices />
-        {e.name}　{e.value}
+        {symbol}
+        {label()}　{e.value}
       </>
     );
   return (
     <>
       {symbol}
-      {e.name}
+      {label()}
     </>
   );
 }
-export function Rules({ rules, targets, update }) {
+export function Rules({ rules, targets, update, copyRule }) {
   const set = (fn) => {
     const copy = structuredClone(rules);
     fn(copy);
@@ -264,6 +323,11 @@ export function Rules({ rules, targets, update }) {
           <div className="line">
             <b>クリック時　{String(i + 1).padStart(2, "0")}</b>
             <div className="flex">
+              <Tool
+                title="このルールをコピー"
+                icon={Copy}
+                onClick={() => copyRule(r)}
+              />
               {rules.length > 1 && (
                 <Tool
                   title={i ? "上へ" : "下へ"}

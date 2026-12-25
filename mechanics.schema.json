@@ -8,7 +8,7 @@
   ],
   "properties": {
     "version": {
-      "const": 1
+      "const": 2
     },
     "id": {
       "type": "string",
@@ -56,18 +56,21 @@
             "button",
             "token",
             "text",
-            "die"
+            "die",
+            "mat",
+            "hand",
+            "deck"
           ]
         },
         "x": {
           "type": "integer",
-          "minimum": 0,
-          "maximum": 1440
+          "minimum": -3240,
+          "maximum": 4860
         },
         "y": {
           "type": "integer",
-          "minimum": 0,
-          "maximum": 1040
+          "minimum": -2280,
+          "maximum": 3420
         },
         "name": {
           "type": "string",
@@ -97,7 +100,8 @@
             "shield",
             "cycle",
             "star",
-            "none"
+            "none",
+            "dice"
           ]
         },
         "value": {
@@ -116,6 +120,92 @@
           "items": {
             "$ref": "#/definitions/rule"
           }
+        },
+        "w": {
+          "type": "integer",
+          "minimum": 32,
+          "maximum": 4800
+        },
+        "h": {
+          "type": "integer",
+          "minimum": 32,
+          "maximum": 4200
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 14
+        },
+        "cols": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        },
+        "zone": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "owner": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "hand": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "slot": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 279
+        },
+        "angle": {
+          "enum": [
+            0,
+            90,
+            180,
+            270
+          ]
+        },
+        "flipped": {
+          "type": "boolean"
+        },
+        "back": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 48
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 180
+            },
+            "color": {
+              "enum": [
+                "blue",
+                "red",
+                "yellow",
+                "green",
+                "violet",
+                "gray"
+              ]
+            },
+            "icon": {
+              "enum": [
+                "sword",
+                "swords",
+                "bolt",
+                "heart",
+                "flame",
+                "shield",
+                "cycle",
+                "star",
+                "none",
+                "dice"
+              ]
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false
