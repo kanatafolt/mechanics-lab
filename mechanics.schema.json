@@ -8,7 +8,7 @@
   ],
   "properties": {
     "version": {
-      "const": 4
+      "const": 5
     },
     "id": {
       "type": "string",
@@ -23,6 +23,100 @@
       "maxItems": 150,
       "items": {
         "$ref": "#/definitions/element"
+      }
+    },
+    "globals": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 48
+          },
+          "type": {
+            "const": "global"
+          },
+          "value": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 99999
+          },
+          "max": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99999
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "type",
+          "value",
+          "max"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "tags": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 48
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "sets": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 48
+          },
+          "type": {
+            "const": "ruleset"
+          },
+          "rules": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/definitions/rule"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "type",
+          "rules"
+        ],
+        "additionalProperties": false
       }
     }
   },
@@ -286,6 +380,15 @@
         },
         "background": {
           "type": "boolean"
+        },
+        "tags": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          },
+          "uniqueItems": true
         }
       },
       "additionalProperties": false,
@@ -450,6 +553,31 @@
                     "parameter"
                   ],
                   "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "tag": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                    },
+                    "kind": {
+                      "enum": [
+                        "counter",
+                        "die",
+                        "card",
+                        "token",
+                        "hand",
+                        "mat",
+                        "deck"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "tag",
+                    "kind"
+                  ],
+                  "additionalProperties": false
                 }
               ]
             },
@@ -470,8 +598,37 @@
           "type": "object",
           "properties": {
             "target": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              "oneOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "tag": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                    },
+                    "kind": {
+                      "enum": [
+                        "counter",
+                        "die",
+                        "card",
+                        "token",
+                        "hand",
+                        "mat",
+                        "deck"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "tag",
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
             },
             "op": {
               "enum": [
@@ -483,7 +640,8 @@
                 "down",
                 "flip",
                 "tap",
-                "untap"
+                "untap",
+                "call"
               ]
             }
           },
@@ -551,7 +709,18 @@
             "tl",
             "tr",
             "bl",
-            "br"
+            "br",
+            "below"
+          ]
+        },
+        "color": {
+          "enum": [
+            "blue",
+            "red",
+            "yellow",
+            "green",
+            "violet",
+            "gray"
           ]
         }
       },
