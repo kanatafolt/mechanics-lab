@@ -1,3 +1,4 @@
+import { Stopwatch } from "./timer";
 import { actions, labels, arithmetic, numeric } from "./engine";
 import React from "react";
 import {
@@ -20,6 +21,7 @@ import {
   Mountain,
   Anchor,
   Compass,
+  Timer,
   Clock,
   Grid3X3,
   GalleryHorizontalEnd,
@@ -58,6 +60,7 @@ export const types = {
   mat: ["プレイマット", Grid3X3],
   hand: ["手札", GalleryHorizontalEnd],
   deck: ["デッキ", Layers],
+  timer: ["タイマー", Timer],
 };
 export const icons = {
   sword: Sword,
@@ -345,6 +348,8 @@ function CounterValue({ e, run }) {
   );
 }
 export function Piece({
+  clock,
+  control,
   e,
   run,
   count,
@@ -367,6 +372,13 @@ export function Piece({
       />
     ) : (
       <span data-field={k}>{e[k]}</span>
+    );
+  if (e.type === "timer")
+    return (
+      <Stopwatch {...{ clock, control, e }}>
+        {symbol}
+        {label()}
+      </Stopwatch>
     );
   if (e.type === "token")
     return (

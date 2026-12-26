@@ -3,6 +3,7 @@ export const sizes = {
   card: [204, 254],
   counter: [204, 116],
   token: [92, 108],
+  timer: [224, 132],
   die: [200, 82],
   button: [204, 54],
   text: [430, 54],

@@ -182,10 +182,6 @@
   font-size: 11px;
   gap: 5px;
 }
-.palette button:last-child {
-  grid-column: span 2;
-  flex-direction: row;
-}
 .palette svg {
   width: 20px;
   height: 20px;

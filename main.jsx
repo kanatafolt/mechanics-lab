@@ -1,3 +1,6 @@
+import { Stopwatches } from "./stopwatch";
+import { sound, unlockAudio } from "./sounds";
+import { Volume2, VolumeX } from "lucide-react";
 import React, { useState, useRef, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -33,7 +36,7 @@ import "./style.css";
 const uid = () => crypto.randomUUID();
 const blank = () => ({
   name: "無題の試作",
-  version: 5,
+  version: 6,
   id: uid(),
   elements: [],
 });
@@ -102,10 +105,13 @@ function create(type, x, y) {
       type,
       name: types[type][0],
       color: type === "deck" ? "violet" : "green",
-      icon: { card: "star", die: "dice", deck: "cycle" }[type] || "none",
+      icon:
+        { card: "star", die: "dice", deck: "cycle", timer: "clock" }[type] ||
+        "none",
       text: "",
       rules: [],
       value: 1,
+      ...(type === "timer" ? { autoStart: true, precise: false } : {}),
       ...(type === "die" ? { mode: "dice", count: 1, sides: 6 } : {}),
       max: type === "die" ? 6 : 10,
     },
@@ -204,6 +210,56 @@ function App() {
   const data = session || doc,
     els = data.elements,
     z = fit * zoom;
+  const [audio, setAudio] = useState(() => read("lab-sound") !== "off");
+  const clocks = React.useMemo(
+    () =>
+      new Stopwatches(doc.id, {
+        getItem: read,
+        setItem: (k, v) => localStorage.setItem(k, v),
+      }),
+    [doc.id],
+  );
+  const [, repaint] = useState(0);
+  function firstMove(manualId) {
+    if (!session || !clocks.armed) return;
+    clocks.first(els, manualId);
+    if (audio) unlockAudio();
+    repaint((n) => n + 1);
+  }
+  function cue(kind) {
+    if (session && audio) sound(kind);
+  }
+  function control(id, op) {
+    firstMove(id);
+    const before = clocks.get(id);
+    clocks.command(id, op);
+    const after = clocks.get(id);
+    if (before !== after) {
+      cue(op === "reset" ? "reset" : after.since == null ? "stop" : "start");
+      repaint((n) => n + 1);
+    }
+    if (clocks.unsaved) notify("履歴をブラウザに保存できませんでした");
+  }
+  function resetClocks() {
+    clocks.reset();
+    if (clocks.unsaved) notify("履歴をブラウザに保存できませんでした");
+  }
+  useEffect(() => {
+    for (const [id, c] of clocks.clocks)
+      if (
+        c.since != null &&
+        !els.some((e) => e.id === id && e.type === "timer")
+      )
+        clocks.command(id, "reset");
+  }, [els, clocks]);
+  useEffect(() => {
+    const leave = () => clocks.reset();
+    window.addEventListener("pagehide", leave);
+    return () => {
+      window.removeEventListener("pagehide", leave);
+      leave();
+    };
+  }, [clocks]);
   const get = (id) => els.find((e) => e.id === id);
   const hidden = (e) => get(e.zone)?.type === "deck";
   const items = ids.map(get).filter(Boolean),
@@ -307,6 +363,7 @@ function App() {
     else change(next);
   }
   function mutate(fn) {
+    firstMove();
     const next = structuredClone(data);
     fn(next.elements, next);
     commit(next);
@@ -425,6 +482,7 @@ function App() {
     select([]);
   }
   function toggle() {
+    resetClocks();
     cancelClick();
     pop(null);
     results({});
@@ -492,7 +550,8 @@ function App() {
   function dispatchRules(e, delta) {
     const result = play(data, e.id, delta);
     for (const event of result.events) {
-      if (event.type === "roll") feedback(get(event.id), event.rolled);
+      if (event.type === "timer") control(event.id, event.op);
+      else if (event.type === "roll") feedback(get(event.id), event.rolled);
       else if (event.type === "assign")
         results((old) => ({ ...old, [event.id]: null }));
       else motion.current = event;
@@ -519,6 +578,9 @@ function App() {
       return;
     }
 
+    firstMove();
+    if (e.type !== "ruleset")
+      cue(delta !== undefined ? (delta > 0 ? "up" : "down") : e.type);
     commit(dispatchRules(e, delta));
   }
   function animateDeck(es, d, act) {
@@ -627,6 +689,8 @@ function App() {
       }
       return;
     }
+    firstMove();
+    cue(kind);
     if (["row", "column", "stack"].includes(kind))
       return mutate((es) => align(es, targets, kind));
     if (["draw", "shuffle", "collect"].includes(kind)) {
@@ -663,6 +727,7 @@ function App() {
     pending.current = null;
   }
   function tap(e, g) {
+    firstMove();
     const selecting = !session && !g.selected;
     if (e.type === "button" && !selecting) feedback(e);
     if (!["deck", "card"].includes(e.type)) {
@@ -681,6 +746,7 @@ function App() {
       if (g.field) inline(g.field);
       else if (e.type === "deck") action("draw", [e.id]);
       else if (session && e.rules.length) run(e);
+      else cue("card");
     };
     pending.current = {
       id: e.id,
@@ -826,6 +892,8 @@ function App() {
         ArrowDown: [0, step],
       }[ev.key];
       if (d) {
+        firstMove();
+        if (!ev.repeat) cue("place");
         ev.preventDefault();
         mutate((es) =>
           es
@@ -897,6 +965,7 @@ function App() {
       time: performance.now(),
     });
     if (!g.pan && e) {
+      firstMove();
       select(group);
       if (selected && items.length === 1 && !anchor)
         dock({ id: e.id, x: e.x + extent(e)[0], y: e.y });
@@ -1033,6 +1102,7 @@ function App() {
         if (done) {
           if (g.group.length === 1)
             dock({ id: e.id, x: target.x + extent(target)[0], y: target.y });
+          cue(g.shuffle ? "shuffle" : e.type === "card" ? "card" : "place");
           commit({ ...data, elements: es });
         } else
           preview({
@@ -1179,6 +1249,17 @@ function App() {
               </>
             )}
             <Piece
+              clock={
+                e.type === "timer"
+                  ? ghost
+                    ? { ms: 0, since: null }
+                    : clocks.get(e.id)
+                  : null
+              }
+              control={(op) => {
+                if (!session) select([e.id]);
+                control(e.id, op);
+              }}
               e={f}
               count={zone(e) ? members(shown, e).length : 0}
               rollInfo={rolls[e.id]}
@@ -1275,6 +1356,8 @@ function App() {
     );
   }
   function sortZone(e) {
+    firstMove();
+    cue("card");
     mutate((es) => tidy(es, e, Object.keys(colors), Object.keys(icons)));
   }
   function menu() {
@@ -1320,6 +1403,16 @@ function App() {
             {e.type === "hand" && cmd("整頓", () => sortZone(e))}
             {get(e.zone)?.type === "hand" &&
               cmd("手札を整頓", () => sortZone(get(e.zone)))}
+            {e.type === "timer" && (
+              <>
+                {cmd(
+                  clocks.get(e.id).since == null ? "計測を開始" : "計測を停止",
+                  () => control(e.id, "toggle"),
+                )}
+                {cmd("タイマーをリセット", () => control(e.id, "reset"))}
+                <hr />
+              </>
+            )}
             {e.type === "die" && cmd("ダイスを振る", () => run(e))}
             {session &&
               e.type !== "die" &&
@@ -1340,6 +1433,7 @@ function App() {
                     <button
                       key={t.id}
                       onClick={() => {
+                        cue("card");
                         mutate((es) => attach(es, ids, t.x, t.y, t));
                         pop(null);
                       }}
@@ -1347,9 +1441,10 @@ function App() {
                       {t.name} に移す
                     </button>
                   ))}
-                {cmd("置き場から取り出す", () =>
-                  mutate((es) => attach(es, ids, -9999, -9999)),
-                )}
+                {cmd("置き場から取り出す", () => {
+                  cue("card");
+                  mutate((es) => attach(es, ids, -9999, -9999));
+                })}
               </>
             )}
             <hr />
@@ -1433,9 +1528,10 @@ function App() {
   }
   return (
     <>
-      <header>
+      <header className={session ? "testing" : ""}>
         <img src={dark ? "./mark-dark.svg" : "./mark.svg"} width="32" />
         <b className="brand">Mechanics Lab</b>
+        {session && <span className="testBadge">テスト中</span>}
         <i />
         <button
           className="project"
@@ -1494,20 +1590,34 @@ function App() {
         />
         {session ? (
           <>
+            <Tool
+              title={audio ? "操作音をオフ" : "操作音をオン"}
+              icon={audio ? Volume2 : VolumeX}
+              aria-pressed={audio}
+              onClick={() => {
+                setAudio(!audio);
+                try {
+                  localStorage.setItem("lab-sound", audio ? "off" : "on");
+                } catch {}
+              }}
+            />
             <button
               className="outline"
+              title="リセット"
               onClick={() => {
                 results({});
+                cancelClick();
+                resetClocks();
                 test(structuredClone(doc));
                 log([]);
               }}
             >
               <RotateCcw />
-              リセット
+              <span>リセット</span>
             </button>
-            <button className="primary" onClick={toggle}>
+            <button className="primary" title="編集に戻る" onClick={toggle}>
               <Square fill="currentColor" />
-              編集に戻る
+              <span>編集に戻る</span>
             </button>
           </>
         ) : (
@@ -1720,7 +1830,11 @@ function App() {
         >
           {globals ? (
             <Globals
-              {...{ data, commit, run, notify }}
+              {...{ data, run, notify }}
+              commit={(next) => {
+                firstMove();
+                commit(next);
+              }}
               paste={(id) => action("paste", [id])}
               playing={!!session}
               close={() => expand(false)}
@@ -1749,6 +1863,7 @@ function App() {
             </>
           ) : (
             <Inspector
+              clock={current?.type === "timer" ? clocks.get(current.id) : null}
               data={data}
               toggleTag={(tag) => {
                 const remove = items.every((e) => e.tags?.includes(tag));
@@ -1864,6 +1979,9 @@ function App() {
                   右上の地球アイコンでグローバル設定を開きます。タグを作り、プロパティで要素に付けると、効果で種別とタグを選んでまとめて操作できます。ルールセットは効果から呼び出すか、プレイ中に直接実行できます。
                 </p>
                 <p>
+                  タイマーは最初の要素操作で計測を始めます。停止後は再開でき、リセット時も計測中なら履歴に残ります。履歴は各タイマーのプロパティで確認できます。プレイ中の操作音はスピーカーで切り替えます。
+                </p>
+                <p>
                   サンプルでは「攻撃 → 連撃 →
                   連撃」でコンボが発動します。ターン終了で行動ポイントが回復します。
                 </p>
@@ -1877,7 +1995,7 @@ function App() {
                 <p>
                   編集内容を書き出すか、JSON を貼り付けて読み込めます。{" "}
                   <a href="./mechanics.schema.json" download>
-                    スキーマ v5
+                    スキーマ v6
                   </a>
                 </p>
                 <div className="flex">

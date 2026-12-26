@@ -1,3 +1,4 @@
+import { TimerSettings } from "./timer";
 import React from "react";
 import {
   Plus,
@@ -462,6 +463,7 @@ function DeckList({ cards, select, deckTools }) {
   );
 }
 export function Inspector({
+  clock,
   data,
   toggleTag,
   items,
@@ -545,6 +547,9 @@ export function Inspector({
                 <label>カードの説明</label>
                 {text("text", cards)}
               </>
+            )}
+            {!many && e.type === "timer" && (
+              <TimerSettings {...{ e, clock, patch }} />
             )}
             {!many && e.type === "die" && <DiceSettings e={e} patch={patch} />}
             {!many && e.type === "counter" && (

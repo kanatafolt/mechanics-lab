@@ -41,6 +41,7 @@ export const actions = {
   ruleset: ["call"],
   counter: ["+", "-", "=", "max"],
   parameter: ["+", "-", "="],
+  timer: ["start", "stop", "reset", "toggle"],
   die: ["roll", "="],
   deck: ["draw", "shuffle"],
   card: ["up", "down", "flip", "tap", "untap"],
@@ -53,6 +54,10 @@ export const labels = {
   "-": "減算",
   "=": "代入",
   call: "実行",
+  start: "開始・再開",
+  stop: "停止",
+  reset: "リセット",
+  toggle: "開始・停止切替",
   max: "最大値にする",
   roll: "振る",
   draw: "ドロー",
@@ -95,7 +100,7 @@ export function freezeReferences(elements, id, parameter) {
     }
 }
 function migrate(data, warn) {
-  data.version = 5;
+  data.version = 6;
   if (!Array.isArray(data.elements)) return;
   let literals = 0,
     removed = 0;
@@ -136,7 +141,7 @@ function migrate(data, warn) {
 export function parse(text, warn = () => {}) {
   const data = JSON.parse(text);
   if ([1, 2, 3].includes(data?.version)) migrate(data, warn);
-  if (data?.version === 4) data.version = 5;
+  if ([4, 5].includes(data?.version)) data.version = 6;
   if (!validate(data)) {
     const err = validate.errors[0];
     throw Error(
@@ -248,7 +253,10 @@ export function play(data, id, delta) {
       execute(t);
       return;
     }
-    if (op === "roll") {
+    if (t.type === "timer") {
+      events.push({ type: "timer", id: t.id, op });
+      log.push(t.name + " " + labels[op]);
+    } else if (op === "roll") {
       const rolled = roll(t);
       t.value = rolled.value;
       events.push({ type: "roll", id: t.id, rolled });

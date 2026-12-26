@@ -92,7 +92,7 @@ test("align rotated cards and constrain full bounds", () => {
   assert.equal(a.y, 3216);
 });
 test("read v1 and reject dangling deck references", () => {
-  assert.equal(parse(JSON.stringify({ ...sample, version: 1 })).version, 5);
+  assert.equal(parse(JSON.stringify({ ...sample, version: 1 })).version, 6);
   assert.throws(() =>
     parse(
       JSON.stringify({
