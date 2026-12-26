@@ -8,7 +8,7 @@
   ],
   "properties": {
     "version": {
-      "const": 5
+      "const": 6
     },
     "id": {
       "type": "string",
@@ -153,7 +153,8 @@
             "die",
             "mat",
             "hand",
-            "deck"
+            "deck",
+            "timer"
           ]
         },
         "x": {
@@ -389,6 +390,14 @@
             "pattern": "^[A-Za-z0-9_-]{1,64}$"
           },
           "uniqueItems": true
+        },
+        "precise": {
+          "type": "boolean",
+          "default": false
+        },
+        "autoStart": {
+          "type": "boolean",
+          "default": true
         }
       },
       "additionalProperties": false,
@@ -618,7 +627,8 @@
                         "token",
                         "hand",
                         "mat",
-                        "deck"
+                        "deck",
+                        "timer"
                       ]
                     }
                   },
@@ -641,7 +651,11 @@
                 "flip",
                 "tap",
                 "untap",
-                "call"
+                "call",
+                "start",
+                "stop",
+                "reset",
+                "toggle"
               ]
             }
           },
