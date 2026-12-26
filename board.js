@@ -17,6 +17,7 @@ export const face = (e) =>
     ? { ...e, name: "", text: "", icon: "star", color: "violet", ...e.back }
     : e;
 export function naturalSize(e) {
+  if (e.type === "text" && e.textMode === "memo") return [430, 160];
   if (e.type !== "die" || e.mode !== "dice" || e.count <= 2)
     return sizes[e.type];
   const rows = Math.ceil(e.count / 4);
@@ -238,6 +239,21 @@ export function align(els, ids, mode) {
   });
   layout(els);
 }
+export const grid = 20;
+export const snapValue = (n) => Math.round(n / grid) * grid;
+export function snapPiece(e) {
+  const [w, h] = extent(e);
+  return place(
+    e,
+    Math.min(snapValue(e.x), Math.floor((4860 - w) / grid) * grid),
+    Math.min(snapValue(e.y), Math.floor((3420 - h) / grid) * grid),
+  );
+}
+export function numberedName(base, used) {
+  let n = 1;
+  while (used.has(base + " " + n)) n++;
+  return base + " " + n;
+}
 export function duplicateGroup(els, ids, names, uid) {
   const source = els.filter((e) => ids.includes(e.id) || ids.includes(e.zone));
   if (els.length + source.length > 150) return null;
@@ -246,9 +262,7 @@ export function duplicateGroup(els, ids, names, uid) {
   for (const e of structuredClone(source)) {
     const base = names[e.type][0];
     if (e.name === base || new RegExp("^" + base + " [0-9]+$").test(e.name)) {
-      let n = 2;
-      while (used.has(base + " " + n)) n++;
-      e.name = base + " " + n;
+      e.name = numberedName(base, used);
       used.add(e.name);
     }
     const original = els.find((c) => c.id === e.id);

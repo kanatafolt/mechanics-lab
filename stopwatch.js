@@ -33,36 +33,71 @@ export class Stopwatches {
               (r) =>
                 Number.isFinite(r?.ms) && r.ms >= 0 && Number.isFinite(r.at),
             )
-            .slice(0, 10);
+            .slice(0, 20);
       } catch {}
       this.clocks.set(id, { ms: 0, since: null, history });
     }
     return this.clocks.get(id);
   }
-  command(id, op, now = performance.now(), at = Date.now()) {
+  save(id, history) {
+    try {
+      this.storage.setItem(this.prefix + id, JSON.stringify(history));
+    } catch {
+      this.unsaved = true;
+    }
+  }
+  snapshot() {
+    return {
+      clocks: new Map(this.clocks),
+      armed: this.armed,
+      at: performance.now(),
+    };
+  }
+  restore(state) {
+    const now = performance.now();
+    this.armed = state.armed;
+    for (const [id, c] of state.clocks) {
+      const current = this.get(id);
+      if (current.history !== c.history) this.save(id, c.history);
+      this.clocks.set(
+        id,
+        c.since == null || current.since === c.since
+          ? c
+          : { ...c, since: c.since + now - state.at },
+      );
+    }
+  }
+  command(id, op, now = performance.now(), at = Date.now(), precise = false) {
     const clock = this.get(id),
       running = clock.since != null;
     if (op === "toggle") op = running ? "stop" : "start";
     if (op === "start") {
-      if (running) return;
-      this.clocks.set(id, { ...clock, since: now });
-    } else if (op === "stop" || op === "reset") {
-      const ms = elapsed(clock, now);
-      let history = clock.history;
-      if (running) {
-        history = [{ ms, at }, ...history].slice(0, 10);
-        try {
-          this.storage.setItem(this.prefix + id, JSON.stringify(history));
-        } catch {
-          this.unsaved = true;
-        }
-      }
-      this.clocks.set(id, {
-        ms: op === "reset" ? 0 : ms,
-        since: null,
-        history,
-      });
+      if (!running) this.clocks.set(id, { ...clock, since: now });
+      return;
     }
+    if (op === "stop") {
+      if (running)
+        this.clocks.set(id, { ...clock, ms: elapsed(clock, now), since: null });
+      return;
+    }
+    if (op !== "reset" && !(op === "lap" && running)) return;
+    const ms = elapsed(clock, now);
+    let history = clock.history;
+    if (running || ms > 0) {
+      const unit = precise ? 10 : 1000;
+      const record = {
+        ms: Math.floor(ms / unit) * unit,
+        at,
+        precise,
+        lap: op === "lap",
+      };
+      history = [record, ...history].slice(0, 20);
+      this.save(id, history);
+    }
+    this.clocks.set(
+      id,
+      op === "reset" ? { ms: 0, since: null, history } : { ...clock, history },
+    );
   }
   first(elements, manualId, now = performance.now()) {
     if (!this.armed) return;
@@ -71,8 +106,15 @@ export class Stopwatches {
       if (t.type === "timer" && t.autoStart !== false && t.id !== manualId)
         this.command(t.id, "start", now);
   }
-  reset(now = performance.now()) {
-    for (const id of this.clocks.keys()) this.command(id, "reset", now);
+  reset(now = performance.now(), elements = []) {
+    for (const id of this.clocks.keys())
+      this.command(
+        id,
+        "reset",
+        now,
+        Date.now(),
+        elements.find((t) => t.id === id)?.precise,
+      );
     this.armed = true;
   }
 }

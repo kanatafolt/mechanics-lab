@@ -845,21 +845,6 @@ header.testing {
   color: #202535;
   border: 1px solid #19244129;
 }
-.frame .timerControls button:first-child {
-  width: 98px;
-  background: #232e40;
-  color: #fff;
-}
-.frame .timerControls button.timing {
-  background: color-mix(in srgb, var(--tone) 45%, #0e1831);
-}
-.dark .frame .timerControls button.timing {
-  background: color-mix(in srgb, var(--tone) 76%, white);
-  color: #101e30;
-}
-.dark .timerControls button:last-child {
-  background: #ffffffd9;
-}
 .timerControls button:hover {
   filter: brightness(1.18);
 }
@@ -911,4 +896,179 @@ header.testing {
 }
 .timerSettings small {
   margin-left: auto;
+}
+.floatingGlobals {
+  position: fixed;
+  top: 78px;
+  left: max(4px, calc(100vw - 660px));
+  width: min(342px, calc(100vw - 8px));
+  max-height: calc(100dvh - 94px);
+  z-index: 7;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  box-shadow:
+    0 10px 38px #0f183433,
+    0 2px 6px #17203a19;
+}
+.floatingGlobals .globals > h3:first-child {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  border-bottom: 1px solid var(--line);
+}
+.floatingGlobals h3 {
+  height: 44px;
+}
+.floatingGlobals .globals > h3:first-child:active {
+  cursor: grabbing;
+}
+.placement,
+.radios {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  margin: 8px 0;
+}
+.placement:first-child {
+  margin: -6px 0 9px;
+}
+.placement button {
+  height: 30px;
+  flex: 0 1 32px;
+  min-width: 0;
+  border: 1px solid var(--line);
+  padding: 0 4px;
+}
+.radios label {
+  cursor: pointer;
+  flex: 1;
+  margin: 0;
+  padding: 7px 5px;
+  font-size: 13px;
+}
+.radios input {
+  margin: 0;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+}
+.frame .timerControls button {
+  width: 60px;
+  height: 31px;
+  padding: 0;
+  gap: 4px;
+  background: #fffd;
+  color: #202535;
+}
+.frame .timerControls button.timing {
+  background: #263348;
+  color: white;
+}
+.dark .frame .timerControls button.timing {
+  background: var(--tone);
+  color: #101e30;
+}
+.timerSettings details svg {
+  width: 14px;
+}
+.frame .textBody {
+  display: flex;
+  gap: 7px;
+  height: 100%;
+  width: 100%;
+  min-width: 0;
+  line-height: 1.5;
+}
+.frame .textBody span {
+  min-width: 0;
+  max-width: 100%;
+  max-height: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.frame .textBody.memo span {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.frame .textBody span:empty {
+  min-width: 1em;
+  min-height: 1.5em;
+}
+.frame .textBody.memo .inline {
+  overflow: auto;
+  user-select: text;
+}
+.templates {
+  flex-wrap: wrap;
+}
+@media (max-width: 990px) {
+  header {
+    gap: 4px;
+    padding: 0 6px;
+  }
+  header.testing .project {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  header .brand,
+  header i {
+    display: none;
+  }
+  header .project {
+    max-width: 18vw;
+  }
+}
+@media (max-width: 560px) {
+  header button {
+    padding: 0 4px;
+  }
+  header img {
+    display: none;
+  }
+  header.testing button {
+    padding: 0 4px;
+  }
+  header .project {
+    max-width: 17vw;
+  }
+}
+
+.frame .timerControls button:disabled {
+  opacity: 1;
+  color: #838995;
+}
+.right textarea[aria-label="メモ本文"] {
+  height: auto;
+  min-height: 90px;
+  resize: vertical;
+  line-height: 1.5;
+}
+.frame .textBody.memo {
+  line-height: 1.55;
+}
+.frame .textBody.memo span {
+  font-weight: 500;
+}
+.frame .textBody.memo span::first-line {
+  font-weight: 650;
+}
+@media (max-width: 420px) {
+  header.testing {
+    gap: 0;
+    padding: 0 2px;
+  }
+  header.testing button,
+  header.testing .outline,
+  header.testing .primary {
+    padding: 0 4px;
+  }
+}
+.faces .cardDestination {
+  max-width: 128px;
+  flex: 1;
+  font-size: 12px;
+  height: 29px;
+  padding: 3px 4px;
 }

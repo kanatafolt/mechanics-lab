@@ -14,6 +14,7 @@ import { parse } from "./engine.js";
 import sample from "./sample.json" with { type: "json" };
 const piece = (id, type, x = 0) => ({
   ...structuredClone(sample.elements[0]),
+  locked: false,
   id,
   type,
   x,
@@ -92,7 +93,7 @@ test("align rotated cards and constrain full bounds", () => {
   assert.equal(a.y, 3216);
 });
 test("read v1 and reject dangling deck references", () => {
-  assert.equal(parse(JSON.stringify({ ...sample, version: 1 })).version, 6);
+  assert.equal(parse(JSON.stringify({ ...sample, version: 1 })).version, 7);
   assert.throws(() =>
     parse(
       JSON.stringify({
@@ -136,7 +137,7 @@ test("copy grouped cards once and retain deck membership", () => {
   assert.equal(els.filter((e) => e.zone === mat).length, 2);
   const [single] = copy(["b"]);
   assert.equal(get(single).owner, "deck");
-  assert.equal(get(single).name, "カード 6");
+  assert.equal(get(single).name, "カード 5");
 });
 import { layerOrder, reorder, tidy, members } from "./board.js";
 test("mat depth is counted separately for each cell and loose pieces always appear above", () => {
@@ -163,6 +164,7 @@ test("copy in place and keep parameter links internal", () => {
   const d = structuredClone(sample);
   const mat = piece("m", "mat");
   d.elements.push(mat);
+  d.elements.find((t) => t.id === "hit").locked = false;
   attach(d.elements, ["hit"], 65, 60);
   duplicateGroup(d.elements, ["hit"], { card: ["カード"] }, () => "clone");
   const copy = d.elements.find((e) => e.id === "clone");
@@ -196,4 +198,23 @@ test("hand insertion and color, icon, name sort", () => {
   assert.equal(order(), "cdba");
   duplicateGroup(els, ["d"], { card: ["カード"] }, () => "e");
   assert.equal(order(), "cdeba");
+});
+import { snapPiece, numberedName } from "./board.js";
+test("grid rounding includes negative coordinates and respects the edge", () => {
+  const t = piece("a", "card");
+  snapPiece(Object.assign(t, { x: -51, y: 34 }));
+  assert.deepEqual([t.x, t.y], [-60, 40]);
+  snapPiece(Object.assign(t, { x: 4859, y: 3419 }));
+  assert.deepEqual([t.x, t.y], [4640, 3160]);
+});
+test("new and duplicated default names fill the lowest free slot", () => {
+  const base = "カード",
+    used = new Set(["カード 2"]);
+  assert.equal(numberedName(base, used), "カード 1");
+  const els = [
+    { ...piece("a", "card"), name: "カード 1" },
+    { ...piece("b", "card"), name: "カード 3" },
+  ];
+  duplicateGroup(els, ["a"], { card: [base] }, () => "new");
+  assert.equal(els.at(-1).name, "カード 2");
 });

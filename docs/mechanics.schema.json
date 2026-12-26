@@ -8,7 +8,7 @@
   ],
   "properties": {
     "version": {
-      "const": 6
+      "const": 7
     },
     "id": {
       "type": "string",
@@ -398,6 +398,30 @@
         "autoStart": {
           "type": "boolean",
           "default": true
+        },
+        "textMode": {
+          "enum": [
+            "label",
+            "memo"
+          ]
+        },
+        "horizontal": {
+          "enum": [
+            "left",
+            "center",
+            "right"
+          ]
+        },
+        "vertical": {
+          "enum": [
+            "top",
+            "center",
+            "bottom"
+          ]
+        },
+        "memo": {
+          "type": "string",
+          "maxLength": 2000
         }
       },
       "additionalProperties": false,
@@ -655,7 +679,8 @@
                 "start",
                 "stop",
                 "reset",
-                "toggle"
+                "toggle",
+                "lap"
               ]
             }
           },

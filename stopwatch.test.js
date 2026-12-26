@@ -41,27 +41,27 @@ test("stop and resume exclude pauses, resets only record running clocks", () => 
   bank.command("a", "start", 500);
   bank.command("a", "stop", 850, 1000);
   bank.command("a", "stop", 900);
-  assert.deepEqual(bank.get("a").history, [{ ms: 850, at: 1000 }]);
+  assert.deepEqual(bank.get("a").history, []);
   bank.command("a", "toggle", 1500);
   assert.equal(elapsed(bank.get("a"), 1750), 1100);
   bank.reset(2000);
   bank.reset(3000);
   assert.deepEqual(
     bank.get("a").history.map((r) => r.ms),
-    [1350, 850],
+    [1000],
   );
   assert.equal(elapsed(bank.get("a"), 3200), 0);
 });
-test("ten most recent results persist independently per timer and project", () => {
+test("twenty most recent results persist independently per timer and project", () => {
   const storage = store(),
     bank = new Stopwatches("x", storage);
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 22; i++) {
     bank.command("a", "start", 0);
-    bank.command("a", "reset", 500 + i, 9000 + i);
+    bank.command("a", "reset", 500 + i * 10, 9000 + i, true);
   }
   const fresh = new Stopwatches("x", storage);
-  assert.equal(fresh.get("a").history.length, 10);
-  assert.equal(fresh.get("a").history[0].ms, 511);
+  assert.equal(fresh.get("a").history.length, 20);
+  assert.equal(fresh.get("a").history[0].ms, 710);
   assert.equal(fresh.get("a").history.at(-1).at, 9002);
   assert.equal(fresh.get("b").history.length, 0);
   assert.equal(new Stopwatches("y", storage).get("a").history.length, 0);
@@ -103,4 +103,21 @@ test("timer commands respect tags, order, type checks and old documents", () => 
   doc.elements[0].rules[0].effects[1].target = doc.elements[0].id;
   assert.throws(() => parse(JSON.stringify(doc)));
   assert.deepEqual(parse(JSON.stringify({ ...sample, version: 5 })), sample);
+});
+
+test("laps record elapsed time with optional hundredths and undo restores persisted history", () => {
+  const storage = store(),
+    bank = new Stopwatches("board", storage);
+  bank.command("t", "start", 100);
+  bank.command("t", "lap", 1334, 2000);
+  assert.equal(bank.get("t").since, 100);
+  assert.equal(bank.get("t").history[0].ms, 1000);
+  const snapshot = bank.snapshot();
+  bank.command("t", "lap", 2477, 3000, true);
+  assert.equal(bank.get("t").history[0].ms, 2370);
+  bank.command("t", "stop", 4000);
+  bank.command("t", "lap", 4500);
+  assert.equal(bank.get("t").history.length, 2);
+  bank.restore(snapshot);
+  assert.equal(new Stopwatches("board", storage).get("t").history.length, 1);
 });

@@ -235,7 +235,7 @@ function DiceFaces({ e, info, symbol }) {
     </div>
   );
 }
-function InlineText({ value, limit, edit, finish }) {
+function InlineText({ value, limit, edit, finish, multiline }) {
   const ref = React.useRef(null);
   React.useLayoutEffect(() => {
     const node = ref.current;
@@ -256,10 +256,12 @@ function InlineText({ value, limit, edit, finish }) {
       onBlur={finish}
       onInput={(ev) => {
         const el = ev.currentTarget;
-        const text = Array.from(el.textContent.replace(/[\r\n]/g, " "))
+        const text = Array.from(
+          multiline ? el.innerText : el.textContent.replace(/[\r\n]/g, " "),
+        )
           .slice(0, limit)
           .join("");
-        if (text !== el.textContent) {
+        if (text !== (multiline ? el.innerText : el.textContent)) {
           el.textContent = text;
           window.getSelection().collapse(el, el.childNodes.length);
         }
@@ -269,7 +271,8 @@ function InlineText({ value, limit, edit, finish }) {
         ev.stopPropagation();
         if (
           !ev.nativeEvent.isComposing &&
-          ["Enter", "Escape"].includes(ev.key)
+          (ev.key === "Escape" ||
+            (ev.key === "Enter" && (!multiline || ev.ctrlKey || ev.metaKey)))
         ) {
           ev.preventDefault();
           finish();
@@ -365,14 +368,39 @@ export function Piece({
   const label = (k = "name") =>
     field === k ? (
       <InlineText
-        value={e[k]}
-        limit={k === "name" ? 48 : 180}
+        value={e[k] ?? e.name}
+        multiline={k === "memo"}
+        limit={k === "name" ? 48 : k === "memo" ? 2000 : 180}
         finish={finish}
         edit={(v) => edit({ [k]: v })}
       />
     ) : (
-      <span data-field={k}>{e[k]}</span>
+      <span data-field={k}>{e[k] ?? (k === "memo" ? e.name : "")}</span>
     );
+  if (e.type === "text") {
+    const memo = e.textMode === "memo";
+    return (
+      <div
+        className={"textBody " + (memo ? "memo" : "")}
+        style={{
+          textAlign: e.horizontal || "left",
+          justifyContent: {
+            left: "flex-start",
+            center: "center",
+            right: "flex-end",
+          }[e.horizontal || "left"],
+          alignItems: {
+            top: "flex-start",
+            center: "center",
+            bottom: "flex-end",
+          }[e.vertical || "center"],
+        }}
+      >
+        {symbol}
+        {label(memo ? "memo" : "name")}
+      </div>
+    );
+  }
   if (e.type === "timer")
     return (
       <Stopwatch {...{ clock, control, e }}>

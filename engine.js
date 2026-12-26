@@ -41,7 +41,7 @@ export const actions = {
   ruleset: ["call"],
   counter: ["+", "-", "=", "max"],
   parameter: ["+", "-", "="],
-  timer: ["start", "stop", "reset", "toggle"],
+  timer: ["start", "stop", "reset", "toggle", "lap"],
   die: ["roll", "="],
   deck: ["draw", "shuffle"],
   card: ["up", "down", "flip", "tap", "untap"],
@@ -55,7 +55,8 @@ export const labels = {
   "=": "代入",
   call: "実行",
   start: "開始・再開",
-  stop: "停止",
+  lap: "ラップ",
+  stop: "一時停止",
   reset: "リセット",
   toggle: "開始・停止切替",
   max: "最大値にする",
@@ -100,7 +101,7 @@ export function freezeReferences(elements, id, parameter) {
     }
 }
 function migrate(data, warn) {
-  data.version = 6;
+  data.version = 7;
   if (!Array.isArray(data.elements)) return;
   let literals = 0,
     removed = 0;
@@ -141,7 +142,7 @@ function migrate(data, warn) {
 export function parse(text, warn = () => {}) {
   const data = JSON.parse(text);
   if ([1, 2, 3].includes(data?.version)) migrate(data, warn);
-  if ([4, 5].includes(data?.version)) data.version = 6;
+  if ([4, 5, 6].includes(data?.version)) data.version = 7;
   if (!validate(data)) {
     const err = validate.errors[0];
     throw Error(

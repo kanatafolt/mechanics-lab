@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Play, Square, RotateCcw, History } from "lucide-react";
+import { Play, Square, RotateCcw, History, Flag } from "lucide-react";
 import { elapsed, formatTime } from "./stopwatch";
 
 export function Stopwatch({ e, clock, control, children }) {
@@ -22,10 +22,7 @@ export function Stopwatch({ e, clock, control, children }) {
       e.precise ? cancelAnimationFrame(handle) : clearTimeout(handle);
   }, [clock, running, e.precise]);
   const value = elapsed(clock);
-  const [whole, frac] = formatTime(
-    value,
-    e.precise || (!running && value > 0),
-  ).split(".");
+  const [whole, frac] = formatTime(value, e.precise).split(".");
   const Control = running ? Square : Play;
   return (
     <>
@@ -41,6 +38,14 @@ export function Stopwatch({ e, clock, control, children }) {
         >
           <Control fill="currentColor" />
           {running ? "停止" : clock.ms ? "再開" : "開始"}
+        </button>
+        <button
+          title="ラップ"
+          aria-label="ラップ"
+          disabled={!running}
+          onClick={() => control("lap")}
+        >
+          <Flag />
         </button>
         <button
           title="タイマーをリセット"
@@ -63,7 +68,7 @@ export function TimerSettings({ e, clock, patch }) {
           checked={!!e.precise}
           onChange={(ev) => patch({ precise: ev.target.checked })}
         />
-        秒以下を常に表示
+        秒以下を記録する
       </label>
       <label className="checkBg">
         <input
@@ -76,22 +81,20 @@ export function TimerSettings({ e, clock, patch }) {
       <details open>
         <summary>
           <History />
-          計測履歴 <small>{clock.history.length} / 10</small>
+          計測履歴 <small>{clock.history.length} / 20</small>
         </summary>
-        {!clock.history.length && (
-          <p>停止した時間をこのブラウザに記録します。</p>
-        )}
-        {clock.history.map(({ ms, at }, i) => (
+        {!clock.history.length && <p>ラップと終了時の記録を保存します。</p>}
+        {clock.history.map(({ ms, at, precise, lap }, i) => (
           <div key={i}>
-            <b>{formatTime(ms, true)}</b>
+            {lap && <Flag aria-label="ラップ" />}
+            <b>{formatTime(ms, precise ?? true)}</b>
             <small>
               {new Date(at).toLocaleString("ja-JP", {
-                year: "numeric",
                 month: "2-digit",
                 day: "2-digit",
                 hour: "2-digit",
                 minute: "2-digit",
-                second: "2-digit",
+
                 hour12: false,
               })}
             </small>

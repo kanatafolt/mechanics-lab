@@ -3,6 +3,20 @@ import React from "react";
 import {
   Plus,
   GripVertical,
+  Lock,
+  LockOpen,
+  BringToFront,
+  SendToBack,
+  ArrowLeft,
+  AlignStartHorizontal,
+  AlignCenterHorizontal,
+  AlignEndHorizontal,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
+  AlignHorizontalJustifyCenter,
+  AlignVerticalJustifyCenter,
+  Layers,
   Settings2,
   SlidersHorizontal,
   Copy,
@@ -14,7 +28,7 @@ import {
   FlipHorizontal2,
 } from "lucide-react";
 import { types, icons, colors, Tool, Num, Rules } from "./parts";
-import { dimensions, face, members } from "./board";
+import { dimensions, face, members, zone } from "./board";
 import { minimum, sidesList } from "./engine";
 const iconNames =
   "剣 双剣 雷 ハート 炎 盾 循環 星 ダイス なし 王冠 宝石 コイン 鍵 錠 旗 的 トロフィー ドクロ ゴースト 虫 葉 月 太陽 雪 水滴 山 錨 方位磁針 時計".split(
@@ -104,18 +118,16 @@ function DiceSettings({ e, patch }) {
   return (
     <>
       <label>抽選モード</label>
-      <select
-        aria-label="抽選モード"
+      <Options
+        title="抽選モード"
+        choices={{ dice: "ダイス", random: "乱数" }}
         value={dice ? "dice" : "random"}
-        onChange={(ev) =>
-          ev.target.value === "dice"
+        change={(v) =>
+          v === "dice"
             ? setDice(e.sides || 6, e.count || 1)
             : patch({ mode: "random", min: Math.min(e.min ?? 1, e.value) })
         }
-      >
-        <option value="dice">ダイス</option>
-        <option value="random">乱数</option>
-      </select>
+      />
       {dice ? (
         <>
           <div className="flex">
@@ -289,28 +301,43 @@ function Parameters({ e, patch, dropParameter }) {
                     choose={(icon) => change({ icon })}
                   />
                 )}
-                <label>
-                  {e.type === "token" ? "コマの表示" : "カード上の表示"}
-                  <select
-                    aria-label="表示位置"
-                    value={p.corner}
-                    onChange={(ev) => change({ corner: ev.target.value })}
-                  >
-                    {Object.entries(positions).map(([k, n]) => (
-                      <option
-                        value={k}
-                        key={k}
-                        disabled={
-                          e.type === "card" &&
-                          k !== "hidden" &&
-                          list.some((t) => t !== p && t.corner === k)
-                        }
-                      >
-                        {n}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                {e.type === "token" ? (
+                  <label className="checkBg">
+                    <input
+                      type="checkbox"
+                      checked={p.corner === "below"}
+                      onChange={(ev) =>
+                        change({
+                          corner: ev.target.checked ? "below" : "hidden",
+                        })
+                      }
+                    />
+                    名前の下に表示
+                  </label>
+                ) : (
+                  <label>
+                    カード上の表示
+                    <select
+                      aria-label="表示位置"
+                      value={p.corner}
+                      onChange={(ev) => change({ corner: ev.target.value })}
+                    >
+                      {Object.entries(positions).map(([k, n]) => (
+                        <option
+                          value={k}
+                          key={k}
+                          disabled={
+                            e.type === "card" &&
+                            k !== "hidden" &&
+                            list.some((t) => t !== p && t.corner === k)
+                          }
+                        >
+                          {n}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
               </section>
             );
           })}
@@ -463,6 +490,9 @@ function DeckList({ cards, select, deckTools }) {
   );
 }
 export function Inspector({
+  back,
+  drill,
+  moveCards,
   clock,
   data,
   toggleTag,
@@ -507,7 +537,11 @@ export function Inspector({
   return (
     <>
       <h3>
-        <SlidersHorizontal />
+        {back ? (
+          <Tool icon={ArrowLeft} title="前のプロパティに戻る" onClick={back} />
+        ) : (
+          <SlidersHorizontal />
+        )}
         {many ? items.length + " 件を一括編集" : "プロパティ"}
         <div className="spacer" />
         {e && (
@@ -524,16 +558,82 @@ export function Inspector({
       ) : (
         <>
           <div className="pad">
+            <div className="placement">
+              <Tool
+                title="時計回りに 90° 回転"
+                icon={RotateCw}
+                onClick={() => action("rotate")}
+              />
+              <Tool
+                title={
+                  items.every((t) => t.locked) ? "位置固定を解除" : "位置を固定"
+                }
+                icon={items.every((t) => t.locked) ? Lock : LockOpen}
+                className={items.every((t) => t.locked) ? "active" : ""}
+                onClick={() => patch({ locked: !items.every((t) => t.locked) })}
+              />
+              <Tool
+                title="最前面に表示"
+                icon={BringToFront}
+                onClick={() => action("front")}
+              />
+              <Tool
+                title="最背面に表示"
+                icon={SendToBack}
+                onClick={() => action("back")}
+              />
+              {many && (
+                <>
+                  <Tool
+                    title="横一列"
+                    icon={AlignHorizontalJustifyCenter}
+                    onClick={() => action("row")}
+                  />
+                  <Tool
+                    title="縦一列"
+                    icon={AlignVerticalJustifyCenter}
+                    onClick={() => action("column")}
+                  />
+                  <Tool
+                    title="重ねる"
+                    icon={Layers}
+                    onClick={() => action("stack")}
+                  />
+                </>
+              )}
+            </div>
             {cards.length > 0 && (
               <div className="line faces">
                 <b>{many ? "表示面" : e.flipped ? "裏面" : "表面"}</b>
+                {els.some(zone) && (
+                  <select
+                    aria-label="カードの置き場"
+                    title="カードの置き場"
+                    className="cardDestination"
+                    value={
+                      cards.every((t) => t.zone === cards[0].zone)
+                        ? cards[0].zone || ""
+                        : ":mixed"
+                    }
+                    onChange={(ev) => moveCards(ev.target.value)}
+                  >
+                    <option disabled value=":mixed">
+                      複数の置き場
+                    </option>
+                    <option value="">場に出す</option>
+                    {els
+                      .filter(zone)
+                      .filter((t) => !items.includes(t))
+                      .map((t) => (
+                        <option value={t.id} key={t.id}>
+                          {t.name}
+                        </option>
+                      ))}
+                  </select>
+                )}
                 <button onClick={() => action("flip")}>
                   <FlipHorizontal2 />
                   裏返す
-                </button>
-                <button onClick={() => action("rotate")}>
-                  <RotateCw />
-                  90°
                 </button>
               </div>
             )}
@@ -596,7 +696,7 @@ export function Inspector({
                 </p>
                 <DeckList
                   cards={members(els, e).reverse()}
-                  select={select}
+                  select={drill}
                   deckTools={deckTools}
                 />
                 <small>
@@ -650,14 +750,58 @@ export function Inspector({
               </>
             )}
             {items.every((t) => t.type === "text") && (
-              <label className="checkBg">
-                <input
-                  type="checkbox"
-                  checked={!!e.background}
-                  onChange={(ev) => patch({ background: ev.target.checked })}
+              <>
+                <Options
+                  title="テキスト形式"
+                  choices={{ label: "ラベル", memo: "メモ" }}
+                  value={e.textMode || "label"}
+                  change={(textMode) => patch({ textMode })}
                 />
-                テキストの背景
-              </label>
+                {items.every((t) => t.textMode === "memo") && (
+                  <textarea
+                    aria-label="メモ本文"
+                    rows={5}
+                    maxLength={2000}
+                    value={
+                      items.every((t) => t.memo === e.memo)
+                        ? (e.memo ?? e.name)
+                        : ""
+                    }
+                    placeholder="メモ本文"
+                    onChange={(ev) => edit({ memo: ev.target.value })}
+                  />
+                )}
+                <div className="placement">
+                  {[
+                    ["horizontal", "left", "左揃え", AlignLeft],
+                    ["horizontal", "center", "中央揃え", AlignCenter],
+                    ["horizontal", "right", "右揃え", AlignRight],
+                    ["vertical", "top", "上揃え", AlignStartHorizontal],
+                    ["vertical", "center", "上下中央", AlignCenterHorizontal],
+                    ["vertical", "bottom", "下揃え", AlignEndHorizontal],
+                  ].map(([k, v, title, I]) => (
+                    <Tool
+                      key={title}
+                      title={title}
+                      icon={I}
+                      className={
+                        (e[k] ?? (k === "horizontal" ? "left" : "center")) === v
+                          ? "active"
+                          : ""
+                      }
+                      onClick={() => patch({ [k]: v })}
+                    />
+                  ))}
+                </div>
+                <label className="checkBg">
+                  <input
+                    type="checkbox"
+                    checked={!!e.background}
+                    onChange={(ev) => patch({ background: ev.target.checked })}
+                  />
+                  テキストの背景
+                </label>
+              </>
             )}
             <Palette items={items} edit={edit} />
             <div className="flex">
@@ -726,5 +870,24 @@ export function Inspector({
         </>
       )}
     </>
+  );
+}
+
+function Options({ title, choices, value, change }) {
+  const name = React.useId();
+  return (
+    <div className="radios" role="radiogroup" aria-label={title}>
+      {Object.entries(choices).map(([k, label]) => (
+        <label key={k}>
+          <input
+            type="radio"
+            name={name}
+            checked={value === k}
+            onChange={() => change(k)}
+          />
+          {label}
+        </label>
+      ))}
+    </div>
   );
 }

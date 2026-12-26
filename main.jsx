@@ -5,6 +5,7 @@ import React, { useState, useRef, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Globe2,
+  Grid2X2,
   ChevronDown,
   Undo2,
   Redo2,
@@ -36,7 +37,7 @@ import "./style.css";
 const uid = () => crypto.randomUUID();
 const blank = () => ({
   name: "無題の試作",
-  version: 6,
+  version: 7,
   id: uid(),
   elements: [],
 });
@@ -52,6 +53,9 @@ import {
   MousePointer2,
 } from "lucide-react";
 import {
+  grid,
+  snapPiece,
+  numberedName,
   reorder,
   tidy,
   handInsertion,
@@ -74,7 +78,7 @@ import {
 import { Inspector, Palette } from "./inspector";
 import "./table.css";
 import "./refinement.css";
-import { Globals, HiddenStats } from "./globals";
+import { FloatingGlobals, Globals, HiddenStats } from "./globals";
 const key = "mechanics-lab:autosave";
 const read = (k) => {
   try {
@@ -103,8 +107,8 @@ function create(type, x, y) {
     {
       id: uid(),
       type,
-      name: types[type][0],
-      color: type === "deck" ? "violet" : "green",
+      name: types[type][0] + " 1",
+      color: type === "timer" ? "gray" : type === "deck" ? "violet" : "green",
       icon:
         { card: "star", die: "dice", deck: "cycle", timer: "clock" }[type] ||
         "none",
@@ -122,24 +126,24 @@ function create(type, x, y) {
 function tableExample() {
   const mat = {
     ...create("mat", 0, 0),
-    x: 150,
-    y: 105,
+    x: 120,
+    y: 100,
     rows: 2,
     cols: 5,
-    w: 1092,
-    h: 588,
+    w: 1100,
+    h: 600,
   };
   const hand = {
     ...create("hand", 0, 0),
     x: mat.x,
-    y: mat.y + mat.h + 28,
+    y: mat.y + mat.h + 20,
     w: mat.w,
     color: "blue",
   };
   const deck = {
     ...create("deck", 0, 0),
-    x: mat.x + mat.w + 24,
-    y: mat.y + 34 + 274 + 10,
+    x: mat.x + mat.w + 20,
+    y: mat.y + 340,
   };
   deck.hand = hand.id;
   const cards = ["防御", "回復", "雷撃", "連撃", "攻撃"].map((name, i) => ({
@@ -154,8 +158,80 @@ function tableExample() {
   return {
     ...blank(),
     name: "カードテーブル",
-    elements: [deck, hand, mat, ...cards],
+    elements: [
+      ...[deck, hand, mat].map((t) => ({ ...t, locked: true })),
+      ...cards,
+      templateTimer(deck.x, mat.y),
+    ],
   };
+}
+function templateTimer(x, y) {
+  return { ...create("timer", 0, 0), name: "タイマー 1", x, y, locked: true };
+}
+function raceExample() {
+  const time = templateTimer(1060, 280);
+  const elements = [
+    time,
+    {
+      ...create("text", 0, 0),
+      x: 340,
+      y: 280,
+      w: 680,
+      h: 120,
+      color: "gray",
+      background: true,
+      locked: true,
+      textMode: "memo",
+      name: "遊び方",
+      memo: "ダイスレース  /  先に20点で勝利\n交互に自分のコマをクリック。ダイスの出目だけ得点が増えます。\nゴールしたコマが横を向いたらレース終了です。",
+    },
+  ];
+  const lanes = ["blue", "red"].map((color, i) => {
+    const y = 480 + 180 * i,
+      name = i ? "赤" : "青";
+    const make = (type, x, label) => ({
+      ...create(type, 0, 0),
+      name: name + label,
+      color,
+      x,
+      y,
+      locked: true,
+    });
+    const token = make("token", 360, "のコマ"),
+      die = { ...make("die", 520, "のダイス"), y: y + 20 },
+      counter = {
+        ...make("counter", 780, "の得点"),
+        w: 500,
+        value: 0,
+        max: 20,
+      };
+    elements.push(token, die, counter);
+    return { token, die, counter };
+  });
+  for (const { token, die, counter } of lanes) {
+    token.rules = [
+      {
+        conditions: lanes.map((l) => ({
+          target: l.counter.id,
+          op: "<",
+          value: 20,
+        })),
+        effects: [
+          { target: die.id, op: "roll" },
+          { target: counter.id, op: "+", value: { shared: die.id } },
+        ],
+      },
+      {
+        conditions: [{ target: counter.id, op: "=", value: 20 }],
+        effects: [
+          { target: token.id, op: "untap" },
+          { target: token.id, op: "tap" },
+          { target: time.id, op: "stop" },
+        ],
+      },
+    ];
+  }
+  return { ...blank(), name: "ダイスレース", elements };
 }
 function readView(id) {
   try {
@@ -173,11 +249,16 @@ function readView(id) {
   return { pan: [0, 0], zoom: 1 };
 }
 function App() {
-  const [globals, expand] = useState(false),
-    [hover, inspect] = useState(null);
+  const [editorGlobals, openEditorGlobals] = useState(false),
+    [playGlobals, openPlayGlobals] = useState(false);
+  const [snap, setSnap] = useState(() => read("lab-grid") === "on"),
+    [parentId, parent] = useState(null);
+  const playPast = useRef([]),
+    priorClock = useRef(null);
+  const [hover, inspect] = useState(null);
   const [doc, write] = useState(restore),
     [session, test] = useState(null),
-    [ids, select] = useState([]),
+    [ids, setIds] = useState([]),
     [rolls, results] = useState({}),
     [anchor, dock] = useState(null),
     [logs, log] = useState([]),
@@ -197,6 +278,16 @@ function App() {
     [message, say] = useState(""),
     [grip, hold] = useState(false),
     [saveError, failed] = useState(false);
+  const globals = session ? playGlobals : editorGlobals,
+    expand = session ? openPlayGlobals : openEditorGlobals;
+  function select(next) {
+    parent(null);
+    setIds(next);
+  }
+  function drill(next) {
+    parent(ids[0]);
+    setIds(next);
+  }
   const board = useRef(),
     gesture = useRef(),
     past = useRef([]),
@@ -229,19 +320,45 @@ function App() {
   function cue(kind) {
     if (session && audio) sound(kind);
   }
-  function control(id, op) {
+  function recordPlay(timing = clocks.snapshot()) {
+    if (session)
+      playPast.current = [
+        ...playPast.current.slice(-79),
+        { session, rolls, logs, timing },
+      ];
+  }
+  function undoPlay() {
+    const old = playPast.current.pop();
+    if (!old) return;
+    cancelClick();
+    preview(null);
+    gesture.current = null;
+    pop(null);
+    dock(null);
+    motion.current = null;
+    say("");
+    test(old.session);
+    results(old.rolls);
+    log(old.logs);
+    clocks.restore(old.timing);
+    repaint((n) => n + 1);
+  }
+  function control(id, op, fromRule = false) {
     firstMove(id);
     const before = clocks.get(id);
-    clocks.command(id, op);
+    const timing = session && !fromRule ? clocks.snapshot() : null;
+    clocks.command(id, op, performance.now(), Date.now(), get(id)?.precise);
     const after = clocks.get(id);
     if (before !== after) {
+      if (timing) recordPlay(timing);
+      if (op === "lap" && !fromRule) notify("ラップを記録しました");
       cue(op === "reset" ? "reset" : after.since == null ? "stop" : "start");
       repaint((n) => n + 1);
     }
     if (clocks.unsaved) notify("履歴をブラウザに保存できませんでした");
   }
   function resetClocks() {
-    clocks.reset();
+    clocks.reset(performance.now(), els);
     if (clocks.unsaved) notify("履歴をブラウザに保存できませんでした");
   }
   useEffect(() => {
@@ -253,7 +370,8 @@ function App() {
         clocks.command(id, "reset");
   }, [els, clocks]);
   useEffect(() => {
-    const leave = () => clocks.reset();
+    const leave = () =>
+      clocks.reset(performance.now(), latest.current?.data?.elements);
     window.addEventListener("pagehide", leave);
     return () => {
       window.removeEventListener("pagehide", leave);
@@ -306,6 +424,7 @@ function App() {
       const c = { ...get(card), flipped: false, angle: 0 };
       delete c.zone;
       place(c, px - dimensions(c)[0] / 2, py - dimensions(c)[1] / 2);
+      if (snap) snapPiece(c);
       if (!done) {
         preview(
           onBoard
@@ -359,8 +478,11 @@ function App() {
   }
   function commit(next) {
     layout(next.elements);
-    if (session) test(next);
-    else change(next);
+    if (session) {
+      recordPlay(priorClock.current || clocks.snapshot());
+      priorClock.current = null;
+      test(next);
+    } else change(next);
   }
   function mutate(fn) {
     firstMove();
@@ -382,14 +504,32 @@ function App() {
     if ("value" in p || "mode" in p) results((old) => ({ ...old, [id]: null }));
     mutate((es) =>
       es.forEach((e) => {
-        if (ids.includes(e.id)) Object.assign(e, p);
+        if (ids.includes(e.id)) {
+          if (p.textMode === "memo" && e.textMode !== "memo") {
+            e.memo ??= e.name;
+            e.h = Math.max(160, e.h || 0);
+          }
+          Object.assign(e, p);
+        }
       }),
     );
   }
   function edit(p) {
+    if (p.color && !session)
+      for (const t of items) {
+        try {
+          localStorage.setItem("lab-color:" + t.type, p.color);
+        } catch {}
+      }
+
     mutate((es) =>
       es.forEach((e) => {
-        if (!ids.includes(e.id) || ("text" in p && e.type !== "card")) return;
+        if (
+          !ids.includes(e.id) ||
+          ("text" in p && e.type !== "card") ||
+          ("memo" in p && e.type !== "text")
+        )
+          return;
         if (e.type === "card" && e.flipped) e.back = { ...e.back, ...p };
         else Object.assign(e, p);
       }),
@@ -415,7 +555,6 @@ function App() {
       (810 - e.x - extent(e)[0] / 2) * z,
       (570 - e.y - extent(e)[1] / 2) * z,
     ]);
-    expand(false);
     show("right");
   }
   function all(es = els) {
@@ -441,9 +580,16 @@ function App() {
     move([x - ((x - pan[0]) * n) / zoom, y - ((y - pan[1]) * n) / zoom]);
     scale(n);
   }
+  function fresh(type, pos) {
+    const t = create(type, ...pos);
+    const color = read("lab-color:" + type);
+    if (Object.hasOwn(colors, color)) t.color = color;
+    t.name = numberedName(types[type][0], new Set(els.map((t) => t.name)));
+    return snap ? snapPiece(t) : t;
+  }
   function add(type, pos) {
     if (els.length >= 150) return notify("最大 150 要素です");
-    const e = create(type, ...(pos || center()));
+    const e = fresh(type, pos || center());
     mutate((es) => {
       es.push(e);
       if (pos && type === "card") attach(es, [e.id], ...pos);
@@ -455,6 +601,11 @@ function App() {
     const next = structuredClone(doc);
     const selected = duplicateGroup(next.elements, ids, types, uid);
     if (!selected) return notify("最大 150 要素です");
+    if (snap) {
+      for (const e of next.elements)
+        if (selected.includes(e.id) && !e.zone) snapPiece(e);
+      layout(next.elements);
+    }
     change(next);
     select(selected);
   }
@@ -482,6 +633,9 @@ function App() {
     select([]);
   }
   function toggle() {
+    playPast.current = [];
+    priorClock.current = null;
+    openPlayGlobals(false);
     resetClocks();
     cancelClick();
     pop(null);
@@ -548,9 +702,10 @@ function App() {
     }
   }
   function dispatchRules(e, delta) {
+    priorClock.current = clocks.snapshot();
     const result = play(data, e.id, delta);
     for (const event of result.events) {
-      if (event.type === "timer") control(event.id, event.op);
+      if (event.type === "timer") control(event.id, event.op, true);
       else if (event.type === "roll") feedback(get(event.id), event.rolled);
       else if (event.type === "assign")
         results((old) => ({ ...old, [event.id]: null }));
@@ -674,6 +829,16 @@ function App() {
     const first =
       get(targets[0]) || data.sets?.find((t) => t.id === targets[0]);
     if (!first) return;
+    if (kind === "front" || kind === "back")
+      return mutate((es) =>
+        reorder(
+          es,
+          es.filter((t) => targets.includes(t.id)).map((t) => t.id),
+          kind === "back"
+            ? es.find((t) => !targets.includes(t.id))?.id
+            : undefined,
+        ),
+      );
     if (kind === "paste") {
       try {
         const raw = JSON.parse(await navigator.clipboard.readText());
@@ -868,13 +1033,11 @@ function App() {
         if (!ev.repeat) space.current = true;
         ev.preventDefault();
       }
-      if (
-        !session &&
-        (ev.metaKey || ev.ctrlKey) &&
-        ev.key.toLowerCase() === "z"
-      ) {
+      if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "z") {
         ev.preventDefault();
-        undo(!ev.shiftKey);
+        if (session) {
+          if (!ev.shiftKey) undoPlay();
+        } else undo(!ev.shiftKey);
       }
       if (!current) return;
       if (key === "r" && !cmd && !ev.altKey && !ev.repeat) {
@@ -902,7 +1065,11 @@ function App() {
             )
             .forEach((e) => {
               delete e.zone;
-              place(e, e.x + d[0], e.y + d[1]);
+              if (snap) {
+                e.x += Math.sign(d[0]) * grid;
+                e.y += Math.sign(d[1]) * grid;
+                snapPiece(e);
+              } else place(e, e.x + d[0], e.y + d[1]);
             }),
         );
       }
@@ -1078,6 +1245,9 @@ function App() {
               if (g.turns >= 2) g.shuffle = true;
             }
           }
+          const anchor = snap
+            ? snapPiece({ ...e, x: e.x + dx / z, y: e.y + dy / z })
+            : null;
           for (const a of es.filter(
             (t) =>
               !e.locked &&
@@ -1087,7 +1257,9 @@ function App() {
           )) {
             delete a.zone;
             delete a.slot;
-            place(a, a.x + dx / z, a.y + dy / z);
+            if (anchor) {
+              place(a, a.x + anchor.x - e.x, a.y + anchor.y - e.y);
+            } else place(a, a.x + dx / z, a.y + dy / z);
           }
           if (done) {
             if (g.shuffle) {
@@ -1096,14 +1268,22 @@ function App() {
             }
             layout(es);
             const [px, py] = point(x, y);
-            if (!e.locked) attach(es, g.group, px, py);
+            if (!e.locked)
+              attach(
+                es,
+                g.group.filter((id) => !get(id)?.locked),
+                px,
+                py,
+              );
           }
         }
         if (done) {
           if (g.group.length === 1)
             dock({ id: e.id, x: target.x + extent(target)[0], y: target.y });
-          cue(g.shuffle ? "shuffle" : e.type === "card" ? "card" : "place");
-          commit({ ...data, elements: es });
+          if (g.shuffle || !e.locked) {
+            cue(g.shuffle ? "shuffle" : e.type === "card" ? "card" : "place");
+            commit({ ...data, elements: es });
+          }
         } else
           preview({
             els: layout(es),
@@ -1141,6 +1321,7 @@ function App() {
     pop({ kind: "menu", x: ev.clientX, y: ev.clientY, id: e.id });
   }
   function load(d) {
+    say("");
     expand(false);
     inspect(null);
     d = structuredClone(d);
@@ -1355,6 +1536,15 @@ function App() {
       </div>
     );
   }
+  function moveCards(to) {
+    if (!items.some((e) => e.type === "card" && !e.locked))
+      return notify("カードの位置固定を解除してください");
+    cue("card");
+    mutate((es) => {
+      const z = es.find((e) => e.id === to);
+      attach(es, ids, z?.x ?? -9999, z?.y ?? -9999, z);
+    });
+  }
   function sortZone(e) {
     firstMove();
     cue("card");
@@ -1409,6 +1599,8 @@ function App() {
                   clocks.get(e.id).since == null ? "計測を開始" : "計測を停止",
                   () => control(e.id, "toggle"),
                 )}
+                {clocks.get(e.id).since != null &&
+                  cmd("ラップ", () => control(e.id, "lap"))}
                 {cmd("タイマーをリセット", () => control(e.id, "reset"))}
                 <hr />
               </>
@@ -1433,8 +1625,7 @@ function App() {
                     <button
                       key={t.id}
                       onClick={() => {
-                        cue("card");
-                        mutate((es) => attach(es, ids, t.x, t.y, t));
+                        moveCards(t.id);
                         pop(null);
                       }}
                     >
@@ -1442,8 +1633,7 @@ function App() {
                     </button>
                   ))}
                 {cmd("置き場から取り出す", () => {
-                  cue("card");
-                  mutate((es) => attach(es, ids, -9999, -9999));
+                  moveCards();
                 })}
               </>
             )}
@@ -1454,30 +1644,15 @@ function App() {
               () => patch({ locked: !items.every((t) => t.locked) }),
             )}
             {!single && alignTools()}
-            {cmd("最前面に表示", () =>
-              mutate((es) =>
-                reorder(
-                  es,
-                  es.filter((t) => ids.includes(t.id)).map((t) => t.id),
-                ),
-              ),
-            )}
-            {cmd("最背面に表示", () =>
-              mutate((es) =>
-                reorder(
-                  es,
-                  es.filter((t) => ids.includes(t.id)).map((t) => t.id),
-                  es.find((t) => !ids.includes(t.id))?.id,
-                ),
-              ),
-            )}
+            {cmd("最前面に表示", () => action("front"))}
+            {cmd("最背面に表示", () => action("back"))}
             {!session && (
               <>
                 <hr />
                 {cmd("テキストを編集", () => {
-                  if (single && !hidden(e)) inline("name");
+                  if (single && !hidden(e))
+                    inline(e.textMode === "memo" ? "memo" : "name");
                   else {
-                    expand(false);
                     show("right");
                     requestAnimationFrame(() =>
                       document.querySelector('[aria-label="名前"]')?.focus(),
@@ -1492,7 +1667,6 @@ function App() {
                   アイコン・カラーを編集
                 </button>
                 {cmd("プロパティを開く", () => {
-                  expand(false);
                   show("right");
                 })}
                 <hr />
@@ -1563,6 +1737,26 @@ function App() {
             {migrationNote} ×
           </button>
         )}
+        {session && (
+          <Tool
+            title="プレイを元に戻す"
+            icon={Undo2}
+            disabled={!playPast.current.length}
+            onClick={undoPlay}
+          />
+        )}
+        <Tool
+          title="スナップモード"
+          icon={Grid2X2}
+          className={snap ? "active" : ""}
+          aria-pressed={snap}
+          onClick={() => {
+            setSnap(!snap);
+            try {
+              localStorage.setItem("lab-grid", snap ? "off" : "on");
+            } catch {}
+          }}
+        />
         <Tool
           title="グローバル設定"
           icon={Globe2}
@@ -1570,7 +1764,7 @@ function App() {
           className={globals ? "active" : ""}
           onClick={() => {
             expand(!globals);
-            show(globals ? "" : "right");
+            if (session) show(globals ? "" : "right");
           }}
         />
         <Tool
@@ -1607,6 +1801,7 @@ function App() {
               onClick={() => {
                 results({});
                 cancelClick();
+                recordPlay();
                 resetClocks();
                 test(structuredClone(doc));
                 log([]);
@@ -1656,7 +1851,7 @@ function App() {
                       g.moved = true;
                     if (g.moved)
                       preview({
-                        ghost: create(type, ...point(ev.clientX, ev.clientY)),
+                        ghost: fresh(type, point(ev.clientX, ev.clientY)),
                       });
                   }}
                   onPointerUp={(ev) => {
@@ -1710,7 +1905,6 @@ function App() {
                             : [...ids, e.id]
                           : [e.id],
                       );
-                      expand(false);
                       show("right");
                     }}
                     onContextMenu={(ev) => context(ev, e)}
@@ -1762,7 +1956,14 @@ function App() {
           >
             <div
               className="paper"
-              style={{ backgroundSize: 20 / z + "px " + 20 / z + "px" }}
+              style={
+                snap
+                  ? {
+                      backgroundSize: grid + "px " + grid + "px",
+                      backgroundPosition: "-12px -12px",
+                    }
+                  : { backgroundSize: 20 / z + "px " + 20 / z + "px" }
+              }
             />
             {shown.map((e) => renderPiece(e))}
             {drag?.ghost && renderPiece(drag.ghost, true)}
@@ -1826,9 +2027,9 @@ function App() {
         </div>
         <aside
           className={"right " + (panel === "right" ? "opened" : "")}
-          key={globals ? "globals" : session ? "play" : id}
+          key={session ? (globals ? "globals" : "play") : id}
         >
-          {globals ? (
+          {session && globals ? (
             <Globals
               {...{ data, run, notify }}
               commit={(next) => {
@@ -1863,6 +2064,9 @@ function App() {
             </>
           ) : (
             <Inspector
+              back={parentId && get(parentId) ? () => select([parentId]) : null}
+              drill={drill}
+              moveCards={moveCards}
               clock={current?.type === "timer" ? clocks.get(current.id) : null}
               data={data}
               toggleTag={(tag) => {
@@ -1894,6 +2098,17 @@ function App() {
           )}
         </aside>
       </main>
+      {editorGlobals && (
+        <FloatingGlobals hidden={!!session}>
+          <Globals
+            data={doc}
+            commit={change}
+            notify={notify}
+            close={() => openEditorGlobals(false)}
+            paste={(id) => action("paste", [id])}
+          />
+        </FloatingGlobals>
+      )}
       {hover && !drag && !popup && !modal && (
         <HiddenStats e={get(hover.id)} rect={hover.rect} icons={icons} />
       )}
@@ -1919,7 +2134,7 @@ function App() {
                   onChange={(ev) => change({ ...doc, name: ev.target.value })}
                 />
                 <p>現在の編集内容は「元に戻す」で復元できます。</p>
-                <div className="flex">
+                <div className="flex templates">
                   <button className="outline" onClick={() => load(blank())}>
                     <Plus />
                     白紙から作る
@@ -1929,6 +2144,12 @@ function App() {
                     onClick={() => load(tableExample())}
                   >
                     カードテーブル
+                  </button>
+                  <button
+                    className="outline"
+                    onClick={() => load(raceExample())}
+                  >
+                    ダイスレース
                   </button>
                   <button className="outline" onClick={() => load(sample)}>
                     コンボバトル
@@ -1940,12 +2161,13 @@ function App() {
                 {[
                   ["Ctrl / ⌘ + D", "選択した要素を複製"],
                   ["Ctrl / ⌘ + S", "JSON 入出力を開く"],
+                  ["Ctrl / ⌘ + Z", "編集・プレイを元に戻す"],
                   ["Space", "プレイテストの開始・停止"],
                   ["R", "時計回りに 90° 回転"],
                   ["Shift + クリック", "選択を追加・解除"],
                   ["矢印キー", "1 移動（Shift で 10）"],
                   ["Delete / Backspace", "選択した要素を削除"],
-                  ["Ctrl / ⌘ + Z", "元に戻す（Shift でやり直す）"],
+                  ["Ctrl / ⌘ + Shift + Z", "編集をやり直す"],
                   ["Space + ドラッグ", "視点移動"],
                   ["ホイール", "拡大・縮小"],
                   ["Esc", "閉じる・選択解除"],
@@ -1979,7 +2201,11 @@ function App() {
                   右上の地球アイコンでグローバル設定を開きます。タグを作り、プロパティで要素に付けると、効果で種別とタグを選んでまとめて操作できます。ルールセットは効果から呼び出すか、プレイ中に直接実行できます。
                 </p>
                 <p>
-                  タイマーは最初の要素操作で計測を始めます。停止後は再開でき、リセット時も計測中なら履歴に残ります。履歴は各タイマーのプロパティで確認できます。プレイ中の操作音はスピーカーで切り替えます。
+                  上部のグリッドボタンでスナップを切り替えます。位置固定や重なり順はプロパティの上段から変更できます。地球アイコンで開いた設定は見出しをドラッグして移動できます。
+                </p>
+                <p>
+                  タイマーはラップと終了時の記録を20件まで残します。一時停止・再開は記録されません。プレイ中も
+                  Ctrl / ⌘ + Z で操作を取り消せます。
                 </p>
                 <p>
                   サンプルでは「攻撃 → 連撃 →
@@ -1995,7 +2221,7 @@ function App() {
                 <p>
                   編集内容を書き出すか、JSON を貼り付けて読み込めます。{" "}
                   <a href="./mechanics.schema.json" download>
-                    スキーマ v6
+                    スキーマ v7
                   </a>
                 </p>
                 <div className="flex">

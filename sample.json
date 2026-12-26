@@ -1,52 +1,55 @@
 {
-  "version": 6,
+  "version": 7,
   "id": "combo",
   "name": "コンボバトル",
   "elements": [
     {
       "id": "ap",
       "type": "counter",
-      "x": 482,
-      "y": 290,
+      "x": 360,
+      "y": 300,
       "name": "行動ポイント",
       "color": "blue",
       "icon": "bolt",
       "value": 5,
       "max": 5,
       "text": "",
-      "rules": []
+      "rules": [],
+      "locked": true
     },
     {
       "id": "hp",
       "type": "counter",
-      "x": 708,
-      "y": 290,
+      "x": 600,
+      "y": 300,
       "name": "敵の HP",
       "color": "red",
       "icon": "heart",
       "value": 20,
       "max": 20,
       "text": "",
-      "rules": []
+      "rules": [],
+      "locked": true
     },
     {
       "id": "combo",
       "type": "counter",
-      "x": 934,
-      "y": 290,
+      "x": 840,
+      "y": 300,
       "name": "コンボ",
       "color": "yellow",
       "icon": "flame",
       "value": 0,
       "max": 3,
       "text": "",
-      "rules": []
+      "rules": [],
+      "locked": true
     },
     {
       "id": "hit",
       "type": "card",
-      "x": 482,
-      "y": 444,
+      "x": 360,
+      "y": 460,
       "name": "攻撃",
       "color": "blue",
       "icon": "sword",
@@ -131,13 +134,14 @@
           "value": 3,
           "corner": "br"
         }
-      ]
+      ],
+      "locked": true
     },
     {
       "id": "double",
       "type": "card",
-      "x": 708,
-      "y": 444,
+      "x": 600,
+      "y": 460,
       "name": "連撃",
       "color": "red",
       "icon": "swords",
@@ -222,13 +226,14 @@
           "value": 7,
           "corner": "br"
         }
-      ]
+      ],
+      "locked": true
     },
     {
       "id": "heavy",
       "type": "card",
-      "x": 934,
-      "y": 444,
+      "x": 840,
+      "y": 460,
       "name": "強打",
       "color": "yellow",
       "icon": "bolt",
@@ -313,26 +318,42 @@
           "value": 10,
           "corner": "br"
         }
-      ]
+      ],
+      "locked": true
     },
     {
       "id": "hint",
       "type": "text",
-      "x": 482,
-      "y": 742,
+      "x": 360,
+      "y": 760,
       "name": "コンボ 3 回で追加 4 ダメージ",
       "color": "gray",
       "icon": "star",
       "value": 0,
       "max": 10,
       "text": "",
-      "rules": []
+      "rules": [],
+      "locked": true
+    },
+    {
+      "id": "time",
+      "name": "タイマー 1",
+      "type": "timer",
+      "x": 1080,
+      "y": 300,
+      "color": "gray",
+      "icon": "clock",
+      "value": 1,
+      "max": 10,
+      "text": "",
+      "rules": [],
+      "locked": true
     },
     {
       "id": "end",
       "type": "button",
-      "x": 934,
-      "y": 742,
+      "x": 840,
+      "y": 760,
       "name": "ターン終了",
       "color": "gray",
       "icon": "cycle",
@@ -355,7 +376,8 @@
             }
           ]
         }
-      ]
+      ],
+      "locked": true
     }
   ]
 }

@@ -260,3 +260,49 @@ export function HiddenStats({ e, rect, icons }) {
     </div>
   );
 }
+
+export function FloatingGlobals({ hidden, children }) {
+  const [pos, move] = useState(null),
+    drag = React.useRef(null);
+  const bound = (x, y) => ({
+    left: Math.max(
+      4,
+      Math.min(innerWidth - Math.min(342, innerWidth - 8) - 4, x),
+    ),
+    top: Math.max(68, Math.min(innerHeight - 140, y)),
+  });
+  React.useEffect(() => {
+    const resize = () => move((p) => (p ? bound(p.left, p.top) : p));
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, []);
+  return (
+    <aside
+      className="floatingGlobals"
+      role="dialog"
+      aria-label="グローバル設定"
+      hidden={hidden}
+      style={pos ? { ...pos, maxHeight: innerHeight - pos.top - 6 } : {}}
+      onPointerDown={(ev) => {
+        if (
+          ev.button ||
+          !ev.target.closest(".globals > h3:first-child") ||
+          ev.target.closest("button")
+        )
+          return;
+        const r = ev.currentTarget.getBoundingClientRect();
+        drag.current = [ev.clientX - r.left, ev.clientY - r.top];
+        ev.currentTarget.setPointerCapture(ev.pointerId);
+      }}
+      onPointerMove={(ev) => {
+        if (drag.current)
+          move(
+            bound(ev.clientX - drag.current[0], ev.clientY - drag.current[1]),
+          );
+      }}
+      onLostPointerCapture={() => (drag.current = null)}
+    >
+      {children}
+    </aside>
+  );
+}

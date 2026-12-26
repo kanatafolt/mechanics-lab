@@ -162,7 +162,7 @@ test("shared operands, local writes and ordered roll/max effects", () => {
     events,
   } = play(parse(JSON.stringify(d)), "hit");
   assert.equal(events[0].type, "roll");
-  assert.equal(e[3].parameters[1].value, e[8].value);
+  assert.equal(e[3].parameters[1].value, e.find((t) => t.id === "die").value);
   assert.equal(e[1].value, 4);
   assert.equal(e[0].value, e[0].max);
 });
