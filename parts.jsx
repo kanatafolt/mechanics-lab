@@ -356,6 +356,7 @@ export function Piece({
   e,
   run,
   count,
+  pawnCount,
   field,
   edit,
   finish,
@@ -433,7 +434,7 @@ export function Piece({
       <>
         <div className="caption">
           {symbol}
-          {label()} ・ {count} 枚
+          {label()} ・ {count} 枚{pawnCount > 0 && " ・ " + pawnCount + " コマ"}
         </div>
         {marker != null && (
           <i className="insertion" style={{ left: marker - 3 }} />

@@ -24,6 +24,7 @@ export function Stopwatch({ e, clock, control, children }) {
   const value = elapsed(clock);
   const [whole, frac] = formatTime(value, e.precise).split(".");
   const Control = running ? Square : Play;
+  const title = running ? "停止" : clock.ms ? "再開" : "開始";
   return (
     <>
       <div className="timerName">{children}</div>
@@ -33,11 +34,12 @@ export function Stopwatch({ e, clock, control, children }) {
       </div>
       <div className="timerControls">
         <button
+          title={title}
+          aria-label={title}
           className={running ? "timing" : ""}
           onClick={() => control("toggle")}
         >
           <Control fill="currentColor" />
-          {running ? "停止" : clock.ms ? "再開" : "開始"}
         </button>
         <button
           title="ラップ"

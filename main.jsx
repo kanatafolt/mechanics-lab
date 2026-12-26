@@ -45,6 +45,7 @@ import {
   Shuffle,
   ListOrdered,
   Lock,
+  LockOpen,
   Keyboard,
   RotateCw,
   Moon,
@@ -59,6 +60,9 @@ import {
   reorder,
   tidy,
   handInsertion,
+  nearestCard,
+  cellGroup,
+  pawnScales,
   layerOrder,
   naturalSize,
   duplicateGroup,
@@ -385,6 +389,42 @@ function App() {
     id = current?.id;
   const shown = drag?.els || els;
   const order = layerOrder(shown);
+  const scales = React.useMemo(() => pawnScales(shown), [shown]);
+  const [raised, raise] = useState(null);
+  function handHit(ev, e) {
+    if (!e || ev.target.closest(".lockMark,[data-handle],.inline")) return e;
+    const hand = e.type === "hand" ? e : get(e.zone);
+    if (hand?.type !== "hand") return e;
+    return nearestCard(els, hand, ...point(ev.clientX, ev.clientY)) || e;
+  }
+  function trackHand(ev) {
+    if (gesture.current) return;
+    const target = get(ev.target.closest("[data-key]")?.dataset.key);
+    const hit = handHit(ev, target);
+    const id = get(hit?.zone)?.type === "hand" ? hit.id : null;
+    if (id === raised) return;
+    raise(id);
+    if (id) {
+      const rect = nodes.current.get(id)?.getBoundingClientRect();
+      inspect(
+        rect && hit.parameters?.some((p) => p.corner === "hidden")
+          ? { id, rect }
+          : null,
+      );
+    } else if (
+      raised &&
+      !target?.parameters?.some((p) => p.corner === "hidden")
+    )
+      inspect(null);
+  }
+  function toggleLock(targets) {
+    if (!targets.length) return;
+    const locked = !targets.every((k) => get(k)?.locked);
+    mutate((es) => {
+      for (const t of es) if (targets.includes(t.id)) t.locked = locked;
+    });
+  }
+
   const directMeter = useRef(null);
   const rightDrag = useRef(false);
   function dropParameter(parameter) {
@@ -592,7 +632,7 @@ function App() {
     const e = fresh(type, pos || center());
     mutate((es) => {
       es.push(e);
-      if (pos && type === "card") attach(es, [e.id], ...pos);
+      if (pos && ["card", "token"].includes(type)) attach(es, [e.id], ...pos);
     });
     select([e.id]);
     show("");
@@ -763,14 +803,27 @@ function App() {
         animation.onfinish = animation.oncancel = () => ghost.remove();
       }
     }
+    const hand = d.type === "hand";
+    const before = hand
+      ? members(es, d).map((c) => ({ id: c.id, x: c.x, y: c.y }))
+      : null;
     const card = deckAction(es, d, act);
     if (!n && act === "draw") notify("デッキは空です");
     else {
-      motion.current = { card: card?.id, id: d.id, x: d.x, y: d.y, act };
+      motion.current = {
+        before,
+        card: card?.id,
+        id: d.id,
+        x: d.x,
+        y: d.y,
+        act,
+      };
       const label = { shuffle: "シャッフル", draw: "ドロー", collect: "回収" }[
         act
       ];
-      notify(label + " ・ " + members(es, d).length + " 枚 残り");
+      notify(
+        label + " ・ " + members(es, d).length + (hand ? " 枚" : " 枚 残り"),
+      );
       if (session) entry(d.name, [label, card?.name].filter(Boolean));
     }
   }
@@ -782,6 +835,21 @@ function App() {
     const el = nodes.current.get(m.card || m.id);
     if (!el) return;
     if (m.act === "collect") return;
+    if (m.before) {
+      for (const old of m.before) {
+        const c = get(old.id);
+        nodes.current
+          .get(old.id)
+          ?.animate(
+            [
+              { translate: old.x - c.x + "px " + (old.y - c.y) + "px" },
+              { translate: "0px 0px" },
+            ],
+            { duration: 240, easing: "ease-out" },
+          );
+      }
+      return;
+    }
     if (m.act === "shuffle") {
       el.querySelectorAll(".packet").forEach((packet, i) => {
         const d = i ? 1 : -1;
@@ -1040,6 +1108,12 @@ function App() {
         } else undo(!ev.shiftKey);
       }
       if (!current) return;
+      if (key === "f" && !cmd && !ev.altKey && !ev.repeat) {
+        ev.preventDefault();
+        cancelClick();
+        toggleLock(ids);
+        return;
+      }
       if (key === "r" && !cmd && !ev.altKey && !ev.repeat) {
         ev.preventDefault();
         cancelClick();
@@ -1097,6 +1171,9 @@ function App() {
   });
   function start(ev, e) {
     if (ev.target.closest("button,input,.inline")) return;
+    const hit = handHit(ev, e);
+    const redirected = hit !== e;
+    e = hit;
     rightDrag.current = false;
     ev.stopPropagation();
     ev.currentTarget.setPointerCapture(ev.pointerId);
@@ -1124,7 +1201,10 @@ function App() {
       pan: space.current || grip || ev.button === 1 || ev.button === 2,
       right: ev.button === 2,
       handle: ev.target.dataset.handle,
-      field: direct && ev.target.closest("[data-field]")?.dataset.field,
+      field:
+        !redirected &&
+        direct &&
+        ev.target.closest("[data-field]")?.dataset.field,
       bar: ev.target.closest(".track"),
       last: [x, y],
       direction: 0,
@@ -1134,6 +1214,18 @@ function App() {
     if (!g.pan && e) {
       firstMove();
       select(group);
+      if (!e.locked && !g.handle && !additive && get(e.zone)?.type === "mat") {
+        const stack = cellGroup(els, e);
+        if (stack.length > 1)
+          g.hold = setTimeout(() => {
+            if (gesture.current !== g || g.moved) return;
+            cancelClick();
+            g.stack = true;
+            g.group = stack;
+            select(stack);
+            preview({ group: stack, stack: true });
+          }, 420);
+      }
       if (selected && items.length === 1 && !anchor)
         dock({ id: e.id, x: e.x + extent(e)[0], y: e.y });
     }
@@ -1147,6 +1239,7 @@ function App() {
       dy = y - g.y,
       e = g.e;
     if (Math.hypot(dx, dy) > 4) g.moved = true;
+    if (done || g.moved) clearTimeout(g.hold);
     if (g.bar && !g.pan && (g.moved || session || g.selected)) {
       directMeter.current = e.id;
       const r = g.bar.getBoundingClientRect();
@@ -1274,6 +1367,8 @@ function App() {
                 g.group.filter((id) => !get(id)?.locked),
                 px,
                 py,
+                undefined,
+                g.stack,
               );
           }
         }
@@ -1288,11 +1383,12 @@ function App() {
           preview({
             els: layout(es),
             group: e.locked ? [] : g.group.filter((k) => !get(k)?.locked),
+            stack: g.stack,
             shuffle: g.shuffle,
             marker: handMarker(es, g.group, ...point(x, y)),
           });
       }
-    } else if (done && !g.pan && !g.handle) {
+    } else if (done && !g.pan && !g.handle && !g.stack) {
       if (!e) {
         select([]);
         show("");
@@ -1304,6 +1400,8 @@ function App() {
       }
     }
     if (done) {
+      if (g.moved) raise(null);
+      if (g.stack) select([e.id]);
       gesture.current = null;
       preview(null);
     }
@@ -1372,6 +1470,10 @@ function App() {
           "frame",
           zone(e) ? "container" : "",
           parent?.type === "hand" ? "inHand" : "",
+          e.id === raised && parent?.type === "hand" && !drag
+            ? "handFocus"
+            : "",
+          moving && drag?.stack ? "stackLift" : "",
           drag?.group?.includes(e.id) || ghost ? "moving" : "",
           selected ? "picked" : "",
           e.locked ? "locked" : "",
@@ -1381,21 +1483,32 @@ function App() {
           top: e.y - 570,
           width: bw,
           height: bh,
-          zIndex: moving ? 30000 : order.get(e.id),
+          scale: scales.get(e.id),
+          zIndex: moving
+            ? e.type === "token"
+              ? 30100
+              : 30000
+            : order.get(e.id),
         }}
         onPointerEnter={(ev) => {
-          if (!ghost && e.parameters?.some((p) => p.corner === "hidden"))
+          if (
+            parent?.type !== "hand" &&
+            !ghost &&
+            e.parameters?.some((p) => p.corner === "hidden")
+          )
             inspect({
               id: e.id,
               rect: ev.currentTarget.getBoundingClientRect(),
             });
         }}
-        onPointerLeave={() => inspect(null)}
+        onPointerLeave={() => {
+          if (parent?.type !== "hand") inspect(null);
+        }}
         onPointerDown={(ev) => {
           inspect(null);
           start(ev, e);
         }}
-        onContextMenu={(ev) => context(ev, e)}
+        onContextMenu={(ev) => context(ev, handHit(ev, e))}
         onKeyDown={(ev) => {
           if (ev.target === ev.currentTarget && ev.key === "Enter") {
             select([e.id]);
@@ -1442,7 +1555,16 @@ function App() {
                 control(e.id, op);
               }}
               e={f}
-              count={zone(e) ? members(shown, e).length : 0}
+              count={
+                zone(e)
+                  ? members(shown, e).filter((t) => t.type === "card").length
+                  : 0
+              }
+              pawnCount={
+                e.type === "mat"
+                  ? members(shown, e).filter((t) => t.type === "token").length
+                  : 0
+              }
               rollInfo={rolls[e.id]}
               instant={directMeter.current === e.id}
               marker={drag?.marker?.zone === e.id ? drag.marker.left : null}
@@ -1452,7 +1574,19 @@ function App() {
               run={(delta) => run(e, delta)}
             />
           </div>
-          {e.locked && <Lock className="lockMark" />}
+          {!ghost && (
+            <Tool
+              icon={e.locked ? Lock : LockOpen}
+              title={e.locked ? "位置固定を解除" : "位置を固定"}
+              className="lockMark"
+              onPointerDown={(ev) => ev.stopPropagation()}
+              onClick={(ev) => {
+                ev.stopPropagation();
+                cancelClick();
+                toggleLock([e.id]);
+              }}
+            />
+          )}
           {selected && (
             <div className="handles">
               {!session &&
@@ -1487,7 +1621,9 @@ function App() {
     const x = clamp(
       r.width / 2 + pan[0] + (anchor.x - 810) * z + 9,
       4,
-      r.width - (session ? 44 : 115) - (current.type === "deck" ? 66 : 0),
+      r.width -
+        (session ? 44 : 115) -
+        (["deck", "hand"].includes(current.type) ? 66 : 0),
     );
     const y = clamp(
       r.height / 2 + pan[1] + (anchor.y - 570) * z - 44,
@@ -1511,7 +1647,7 @@ function App() {
             <Tool title="アイコンを選ぶ" icon={Icon} onClick={picker} />
           </>
         )}
-        {current.type === "deck" && (
+        {["deck", "hand"].includes(current.type) && (
           <>
             <Tool
               title="整頓"
@@ -1536,14 +1672,25 @@ function App() {
       </div>
     );
   }
-  function moveCards(to) {
-    if (!items.some((e) => e.type === "card" && !e.locked))
-      return notify("カードの位置固定を解除してください");
-    cue("card");
-    mutate((es) => {
-      const z = es.find((e) => e.id === to);
-      attach(es, ids, z?.x ?? -9999, z?.y ?? -9999, z);
-    });
+  function movePieces(to) {
+    const z = get(to);
+    const targets = items.filter(
+      (e) =>
+        !e.locked &&
+        (e.type === "card" || (e.type === "token" && (!z || z.type === "mat"))),
+    );
+    if (!targets.length)
+      return notify("移動する要素の位置固定を解除してください");
+    cue(targets[0].type);
+    mutate((es) =>
+      attach(
+        es,
+        targets.map((e) => e.id),
+        z?.x ?? -9999,
+        z?.y ?? -9999,
+        z,
+      ),
+    );
   }
   function sortZone(e) {
     firstMove();
@@ -1581,6 +1728,13 @@ function App() {
                 ? face(e).name || types[e.type][0]
                 : items.length + " 件選択"}
             </b>
+            {cmd(
+              items.every((t) => t.locked) ? "位置固定を解除" : "位置を固定",
+              () => toggleLock(ids),
+            )}
+            {cmd("最前面に表示", () => action("front"))}
+            {cmd("最背面に表示", () => action("back"))}
+            <hr />
             {e.type === "deck" && (
               <>
                 {cmd("ドロー", () => action("draw", [e.id]))}
@@ -1590,9 +1744,19 @@ function App() {
                 <hr />
               </>
             )}
-            {e.type === "hand" && cmd("整頓", () => sortZone(e))}
-            {get(e.zone)?.type === "hand" &&
-              cmd("手札を整頓", () => sortZone(get(e.zone)))}
+            {e.type === "hand" && (
+              <>
+                {cmd("整頓", () => sortZone(e))}
+                {cmd("シャッフル", () => action("shuffle", [e.id]))}
+                <hr />
+              </>
+            )}
+            {get(e.zone)?.type === "hand" && (
+              <>
+                {cmd("手札を整頓", () => sortZone(get(e.zone)))}
+                {cmd("手札をシャッフル", () => action("shuffle", [e.zone]))}
+              </>
+            )}
             {e.type === "timer" && (
               <>
                 {cmd(
@@ -1616,16 +1780,22 @@ function App() {
                 {cmd("値を減らす", () => run(e, -1))}
               </>
             )}
-            {items.some((a) => a.type === "card") && (
+            {items.some((a) => a.type === "card" || a.type === "token") && (
               <>
-                {cmd("裏返す", () => action("flip"))}
+                {items.some((a) => a.type === "card") &&
+                  cmd("裏返す", () => action("flip"))}
                 {els
-                  .filter((t) => zone(t) && !ids.includes(t.id))
+                  .filter(
+                    (t) =>
+                      (t.type === "mat" ||
+                        (zone(t) && items.some((a) => a.type === "card"))) &&
+                      !ids.includes(t.id),
+                  )
                   .map((t) => (
                     <button
                       key={t.id}
                       onClick={() => {
-                        moveCards(t.id);
+                        movePieces(t.id);
                         pop(null);
                       }}
                     >
@@ -1633,19 +1803,13 @@ function App() {
                     </button>
                   ))}
                 {cmd("置き場から取り出す", () => {
-                  moveCards();
+                  movePieces();
                 })}
               </>
             )}
             <hr />
             {cmd("時計回りに 90° 回転", () => action("rotate"))}
-            {cmd(
-              items.every((t) => t.locked) ? "位置固定を解除" : "位置を固定",
-              () => patch({ locked: !items.every((t) => t.locked) }),
-            )}
             {!single && alignTools()}
-            {cmd("最前面に表示", () => action("front"))}
-            {cmd("最背面に表示", () => action("back"))}
             {!session && (
               <>
                 <hr />
@@ -1926,7 +2090,14 @@ function App() {
           className={"canvas " + (grip ? "grip" : "")}
           ref={board}
           onPointerDown={(ev) => start(ev, null)}
-          onPointerMove={(ev) => travel(ev, false)}
+          onPointerMove={(ev) => {
+            trackHand(ev);
+            travel(ev, false);
+          }}
+          onPointerLeave={() => {
+            raise(null);
+            inspect(null);
+          }}
           onPointerUp={(ev) => travel(ev, true)}
           onPointerCancel={() => {
             gesture.current = null;
@@ -2066,7 +2237,7 @@ function App() {
             <Inspector
               back={parentId && get(parentId) ? () => select([parentId]) : null}
               drill={drill}
-              moveCards={moveCards}
+              movePieces={movePieces}
               clock={current?.type === "timer" ? clocks.get(current.id) : null}
               data={data}
               toggleTag={(tag) => {
@@ -2164,6 +2335,8 @@ function App() {
                   ["Ctrl / ⌘ + Z", "編集・プレイを元に戻す"],
                   ["Space", "プレイテストの開始・停止"],
                   ["R", "時計回りに 90° 回転"],
+                  ["F", "位置固定の切り替え"],
+                  ["マス内で長押し", "同じマスのカードとコマをまとめて移動"],
                   ["Shift + クリック", "選択を追加・解除"],
                   ["矢印キー", "1 移動（Shift で 10）"],
                   ["Delete / Backspace", "選択した要素を削除"],

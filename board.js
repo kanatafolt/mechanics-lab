@@ -62,6 +62,58 @@ function placeChild(c, z, u, v) {
   ] || [u, v];
   place(c, z.x + x - a / 2, z.y + y - b / 2);
 }
+// Use the unlifted card bounds, even while the front card is animated.
+export function nearestCard(els, hand, x, y) {
+  let best,
+    distance = Infinity;
+  for (const c of els) {
+    if (c.zone !== hand.id || !inside(x, y, c)) continue;
+    const [w, h] = extent(c),
+      d = (x - c.x - w / 2) ** 2 + (y - c.y - h / 2) ** 2;
+    if (d < distance) {
+      best = c;
+      distance = d;
+    }
+  }
+  return best;
+}
+
+export function cellGroup(els, piece) {
+  if (!piece.zone || !els.some((z) => z.id === piece.zone && z.type === "mat"))
+    return [];
+  return els
+    .filter((t) => t.zone === piece.zone && t.slot === piece.slot && !t.locked)
+    .map((t) => t.id);
+}
+
+// Keep the authored size of a pawn when it leaves a crowded cell.
+export function pawnGrid(mat, pawns) {
+  const [w, h] = dimensions(mat),
+    cw = (w - 12) / (mat.cols || 3),
+    ch = (h - 40) / (mat.rows || 1);
+  const turn = !!(mat.angle % 180);
+  const width = Math.max(...pawns.map((p) => extent(p)[turn ? 1 : 0])) + 6;
+  const height = Math.max(...pawns.map((p) => extent(p)[turn ? 0 : 1])) + 12;
+  const columns = Math.ceil(Math.sqrt(pawns.length)),
+    rows = Math.ceil(pawns.length / columns);
+  const scale = Math.min(1, cw / (columns * width), ch / (rows * height));
+  return { columns, rows, scale, dx: width * scale, dy: height * scale };
+}
+export function pawnScales(els) {
+  const scales = new Map();
+  for (const mat of els.filter((e) => e.type === "mat")) {
+    const cells = new Map();
+    for (const pawn of members(els, mat).filter((t) => t.type === "token")) {
+      if (!cells.has(pawn.slot)) cells.set(pawn.slot, []);
+      cells.get(pawn.slot).push(pawn);
+    }
+    for (const pawns of cells.values()) {
+      const { scale } = pawnGrid(mat, pawns);
+      for (const p of pawns) scales.set(p.id, scale);
+    }
+  }
+  return scales;
+}
 export function layout(els) {
   for (const e of els) {
     if (e.type === "mat" && e.h < 64) e.h = 64;
@@ -85,7 +137,8 @@ export function layout(els) {
       offset += steps[i] || 0;
     });
     let x = 12;
-    const stacks = new Map();
+    const stacks = new Map(),
+      pawns = new Map();
     cards.forEach((c, i) => {
       if (z.type === "deck") {
         c.owner = z.id;
@@ -97,6 +150,11 @@ export function layout(els) {
       }
       if (z.type === "mat") {
         const slot = (c.slot = clamp(c.slot ?? i, 0, cols * rows - 1));
+        if (c.type === "token") {
+          if (!pawns.has(slot)) pawns.set(slot, []);
+          pawns.get(slot).push(c);
+          return;
+        }
         const depth = stacks.get(slot) || 0;
         stacks.set(slot, depth + 1);
         const shift = Math.min(depth * 7, 32);
@@ -108,29 +166,44 @@ export function layout(els) {
         );
       }
     });
+    for (const [slot, group] of pawns) {
+      const { columns, rows, dx, dy } = pawnGrid(z, group);
+      group.forEach((pawn, i) => {
+        const u =
+          6 +
+          cw * ((slot % cols) + 0.5) +
+          ((i % columns) - (columns - 1) / 2) * dx;
+        const v =
+          34 +
+          ch * (Math.floor(slot / cols) + 0.5) +
+          (Math.floor(i / columns) - (rows - 1) / 2) * dy;
+        placeChild(pawn, z, u, v);
+      });
+    }
   }
   return els;
 }
-export function attach(els, ids, x, y, explicit) {
+export function attach(els, ids, x, y, explicit, stack = false) {
   const z =
     explicit ||
     els.findLast(
       (e) => e.type === "deck" && !ids.includes(e.id) && inside(x, y, e),
     ) ||
     els.findLast((e) => zone(e) && !ids.includes(e.id) && inside(x, y, e));
-  const cards = els.filter(
+  const pieces = els.filter(
     (e) =>
       !e.locked &&
-      e.type === "card" &&
+      ["card", "token"].includes(e.type) &&
       ids.includes(e.id) &&
       !ids.includes(e.zone),
   );
   const insertion =
     z?.type === "hand" && !explicit ? handInsertion(els, z, ids, x, y) : null;
-  for (const [i, c] of cards.entries()) {
+  let offset = 0;
+  for (const c of pieces) {
     delete c.zone;
     delete c.slot;
-    if (!z) continue;
+    if (!z || (c.type === "token" && z.type !== "mat")) continue;
     c.zone = z.id;
     if (z.type === "deck") c.owner = z.id;
     if (z.type === "mat") {
@@ -141,7 +214,7 @@ export function attach(els, ids, x, y, explicit) {
       c.slot =
         (clamp(Math.floor(((v - 34) / (h - 40)) * rows), 0, rows - 1) * cols +
           clamp(Math.floor(((u - 6) / (w - 12)) * cols), 0, cols - 1) +
-          i) %
+          (stack || c.type === "token" ? 0 : offset++)) %
         (cols * rows);
     }
     els.splice(els.indexOf(c), 1);
@@ -150,7 +223,7 @@ export function attach(els, ids, x, y, explicit) {
   if (insertion?.before)
     reorder(
       els,
-      cards.map((c) => c.id),
+      pieces.filter((c) => c.type === "card").map((c) => c.id),
       insertion.before,
     );
   return layout(els);
@@ -345,6 +418,10 @@ export function layerOrder(els) {
     order = new Map();
   for (const [i, e] of els.entries()) {
     if (matIds.has(e.zone)) {
+      if (e.type === "token") {
+        order.set(e.id, 200);
+        continue;
+      }
       const k = e.zone + ":" + e.slot;
       const n = (depth.get(k) || 0) + 1;
       depth.set(k, n);

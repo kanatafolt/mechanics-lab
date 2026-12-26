@@ -76,7 +76,7 @@
 .dark .frame .piece.text {
   color: color-mix(in srgb, var(--tone) 73%, white);
 }
-.frame.inHand:hover {
+.frame.inHand.handFocus {
   z-index: 27000 !important;
 }
 .frame.returning {
@@ -340,7 +340,7 @@
 .caption {
   transform-origin: left top;
 }
-.frame.moving.inHand:hover {
+.frame.moving.inHand.handFocus {
   z-index: 30000 !important;
 }
 .frame .art > svg,
@@ -424,15 +424,38 @@
 }
 .frame .lockMark {
   position: absolute;
-  right: -6px;
-  top: -6px;
+  right: -3px;
+  top: -3px;
   width: 21px;
   height: 21px;
   padding: 4px;
   background: #434d68;
   color: white;
   border-radius: 50%;
-  pointer-events: none;
+  z-index: 2;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.frame .lockMark svg {
+  width: 13px;
+  height: 13px;
+}
+.frame:not(.locked) .lockMark {
+  opacity: 0;
+}
+.frame:not(.locked) .lockMark:is(:hover, :focus-visible) {
+  opacity: 1;
+}
+.frame .lockMark:hover {
+  background: #3345ba;
+  color: white;
+}
+.frame .handles {
+  z-index: 3;
+}
+.frame.stackLift .lift {
+  translate: 0 -12px;
+  filter: drop-shadow(0 10px 7px #17223844);
 }
 .popup {
   max-height: min(500px, 94dvh);

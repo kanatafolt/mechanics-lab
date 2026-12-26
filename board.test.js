@@ -218,3 +218,106 @@ test("new and duplicated default names fill the lowest free slot", () => {
   duplicateGroup(els, ["a"], { card: [base] }, () => "new");
   assert.equal(els.at(-1).name, "カード 2");
 });
+
+import { cellGroup, nearestCard, pawnScales } from "./board.js";
+import { play } from "./engine.js";
+
+test("hand hover follows the closest center even through dense overlaps and rotation", () => {
+  const hand = piece("h", "hand"),
+    cards = Array.from({ length: 45 }, (_, i) => ({
+      ...piece(String(i), "card"),
+      zone: hand.id,
+    }));
+  const els = [hand, ...cards, piece("outside", "card")];
+  for (const angle of [0, 90, 180, 270]) {
+    hand.angle = angle;
+    layout(els);
+    for (const card of cards) {
+      assert.equal(nearestCard(els, hand, card.x + 102, card.y + 127), card);
+    }
+  }
+  assert.equal(nearestCard(els, hand, -10, -20), undefined);
+});
+test("shuffling a hand retains membership, ownership and face settings", () => {
+  const hand = piece("h", "hand"),
+    els = [
+      hand,
+      ...["z", "y", "x"].map((id) => ({
+        ...piece(id, "card"),
+        zone: "h",
+        owner: "deck",
+        flipped: true,
+      })),
+    ];
+  deckAction(els, hand, "shuffle");
+  assert.deepEqual(
+    members(els, hand)
+      .map((t) => t.id)
+      .sort(),
+    ["x", "y", "z"],
+  );
+  assert.ok(members(els, hand).every((t) => t.flipped && t.owner === "deck"));
+});
+test("mat pawns stay above new cards, pack in a grid and move as one cell excluding locks", () => {
+  const mat = piece("m", "mat"),
+    base = piece("b", "card"),
+    extra = piece("c", "card");
+  const pawns = Array.from({ length: 9 }, (_, i) => piece("p" + i, "token"));
+  const els = [mat, base, ...pawns, extra];
+  attach(els, ["b"], 45, 60);
+  attach(
+    els,
+    pawns.map((t) => t.id),
+    45,
+    60,
+  );
+  attach(els, ["c"], 45, 60);
+  const order = layerOrder(els);
+  assert.ok(
+    order.get("p0") > order.get("c") && order.get("c") > order.get("b"),
+  );
+  assert.equal(new Set(pawns.map((t) => t.x)).size, 3);
+  assert.equal(new Set(pawns.map((t) => t.y)).size, 3);
+  assert.ok(pawnScales(els).get("p0") < 1);
+  base.locked = true;
+  const group = cellGroup(els, extra);
+  assert.equal(group.length, 10);
+  attach(els, group, 415, 70, undefined, true);
+  assert.equal(base.slot, 0);
+  assert.ok([...pawns, extra].every((t) => t.slot === 1));
+  mat.angle = 90;
+  layout(els);
+  assert.equal(new Set(pawns.map((t) => t.x + ":" + t.y)).size, 9);
+  attach(els, ["p0"], -100, -100);
+  assert.equal(pawns[0].zone, undefined);
+  assert.equal(pawnScales(els).has("p0"), false);
+});
+test("only mats accept pawns, and mat-wide card effects skip pawns", () => {
+  const mat = piece("mat", "mat"),
+    pawn = piece("pawn", "token"),
+    card = piece("card", "card"),
+    hand = piece("hand", "hand", 1000);
+  const elements = [mat, pawn, card, hand];
+  attach(elements, ["pawn", "card"], 100, 100);
+  assert.equal(pawn.slot, card.slot);
+  mat.rules = [
+    {
+      conditions: [],
+      effects: [
+        { target: "mat", op: "flip" },
+        { target: "mat", op: "tap" },
+      ],
+    },
+  ];
+  const load = () => parse(JSON.stringify({ ...sample, elements }));
+  const out = play(load(), "mat").next.elements;
+  assert.ok(out.find((t) => t.id === "card").flipped);
+  assert.deepEqual(
+    out.find((t) => t.id === "pawn"),
+    pawn,
+  );
+  attach(elements, ["pawn"], 1050, 120);
+  assert.equal(pawn.zone, undefined);
+  pawn.zone = "hand";
+  assert.throws(load);
+});

@@ -492,7 +492,7 @@ function DeckList({ cards, select, deckTools }) {
 export function Inspector({
   back,
   drill,
-  moveCards,
+  movePieces,
   clock,
   data,
   toggleTag,
@@ -512,6 +512,12 @@ export function Inspector({
     many = items.length > 1;
   const [title, I] = types[e?.type || "card"];
   const cards = items.filter((a) => a.type === "card");
+  const movable = items.filter((t) => t.type === "card" || t.type === "token");
+  const destinations = els.filter(
+    (t) =>
+      !items.includes(t) && (t.type === "mat" || (cards.length > 0 && zone(t))),
+  );
+  const placeTitle = cards.length ? "カードの置き場" : "コマの置き場";
   const [w, h] = e ? dimensions(e) : [];
   function text(k, group) {
     const value = face(group[0])[k],
@@ -602,39 +608,47 @@ export function Inspector({
                 </>
               )}
             </div>
-            {cards.length > 0 && (
+            {(cards.length > 0 ||
+              (movable.length > 0 && destinations.length > 0)) && (
               <div className="line faces">
-                <b>{many ? "表示面" : e.flipped ? "裏面" : "表面"}</b>
-                {els.some(zone) && (
+                <b>
+                  {!cards.length
+                    ? "置き場"
+                    : many
+                      ? "表示面"
+                      : e.flipped
+                        ? "裏面"
+                        : "表面"}
+                </b>
+                {destinations.length > 0 && (
                   <select
-                    aria-label="カードの置き場"
-                    title="カードの置き場"
+                    aria-label={placeTitle}
+                    title={placeTitle}
                     className="cardDestination"
                     value={
-                      cards.every((t) => t.zone === cards[0].zone)
-                        ? cards[0].zone || ""
+                      movable.every((t) => t.zone === movable[0].zone)
+                        ? movable[0].zone || ""
                         : ":mixed"
                     }
-                    onChange={(ev) => moveCards(ev.target.value)}
+                    onChange={(ev) => movePieces(ev.target.value)}
                   >
                     <option disabled value=":mixed">
                       複数の置き場
                     </option>
                     <option value="">場に出す</option>
-                    {els
-                      .filter(zone)
-                      .filter((t) => !items.includes(t))
-                      .map((t) => (
-                        <option value={t.id} key={t.id}>
-                          {t.name}
-                        </option>
-                      ))}
+                    {destinations.map((t) => (
+                      <option value={t.id} key={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
                   </select>
                 )}
-                <button onClick={() => action("flip")}>
-                  <FlipHorizontal2 />
-                  裏返す
-                </button>
+                {cards.length > 0 && (
+                  <button onClick={() => action("flip")}>
+                    <FlipHorizontal2 />
+                    裏返す
+                  </button>
+                )}
               </div>
             )}
             <label>

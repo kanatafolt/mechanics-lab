@@ -206,10 +206,10 @@ export function parse(text, warn = () => {}) {
     if (
       (e.zone &&
         (!["card", "token"].includes(e.type) ||
-          !["deck", "mat", "hand"].includes(byId.get(e.zone)))) ||
-      (e.owner &&
-        (!["card", "token"].includes(e.type) ||
-          byId.get(e.owner) !== "deck")) ||
+          !(e.type === "token" ? ["mat"] : ["deck", "mat", "hand"]).includes(
+            byId.get(e.zone),
+          ))) ||
+      (e.owner && (e.type !== "card" || byId.get(e.owner) !== "deck")) ||
       (e.hand && (e.type !== "deck" || byId.get(e.hand) !== "hand"))
     )
       throw Error(e.id + " の配置先が無効です");
@@ -281,7 +281,9 @@ export function play(data, id, delta) {
       if (before !== t.value)
         log.push(t.name + "  " + before + " → " + t.value);
     } else {
-      const group = ["mat", "hand"].includes(t.type) ? members(els, t) : [t];
+      const group = ["mat", "hand"].includes(t.type)
+        ? members(els, t).filter((c) => c.type === "card")
+        : [t];
       for (const piece of group) {
         if (op === "flip") piece.flipped = !piece.flipped;
         else if (op === "up" || op === "down") piece.flipped = op === "down";

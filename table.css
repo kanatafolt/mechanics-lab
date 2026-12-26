@@ -37,7 +37,7 @@
 .frame:has(.deck) {
   z-index: 3;
 }
-.inHand:hover .lift {
+.inHand.handFocus .lift {
   translate: 0 -18px;
 }
 .frame.moving {
