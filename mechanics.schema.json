@@ -8,7 +8,7 @@
   ],
   "properties": {
     "version": {
-      "const": 8
+      "const": 9
     },
     "id": {
       "type": "string",
@@ -23,6 +23,20 @@
       "maxItems": 150,
       "items": {
         "$ref": "#/definitions/element"
+      }
+    },
+    "outline": {
+      "type": "array",
+      "maxItems": 300,
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "$ref": "#/properties/id" },
+          "name": { "$ref": "#/properties/name" },
+          "parent": { "$ref": "#/properties/id" }
+        }
       }
     },
     "groups": {
