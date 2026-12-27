@@ -1,5 +1,5 @@
 {
-  "version": 9,
+  "version": 10,
   "id": "combo",
   "name": "コンボバトル",
   "elements": [
@@ -13,7 +13,6 @@
       "icon": "bolt",
       "value": 5,
       "max": 5,
-      "text": "",
       "rules": [],
       "locked": true
     },
@@ -27,7 +26,6 @@
       "icon": "heart",
       "value": 20,
       "max": 20,
-      "text": "",
       "rules": [],
       "locked": true
     },
@@ -41,7 +39,6 @@
       "icon": "flame",
       "value": 0,
       "max": 3,
-      "text": "",
       "rules": [],
       "locked": true
     },
@@ -53,8 +50,6 @@
       "name": "攻撃",
       "color": "blue",
       "icon": "sword",
-      "value": 0,
-      "max": 10,
       "text": "敵にダメージ",
       "rules": [
         {
@@ -145,8 +140,6 @@
       "name": "連撃",
       "color": "red",
       "icon": "swords",
-      "value": 0,
-      "max": 10,
       "text": "敵にダメージ",
       "rules": [
         {
@@ -237,8 +230,6 @@
       "name": "強打",
       "color": "yellow",
       "icon": "bolt",
-      "value": 0,
-      "max": 10,
       "text": "敵にダメージ",
       "rules": [
         {
@@ -329,9 +320,6 @@
       "name": "コンボ 3 回で追加 4 ダメージ",
       "color": "gray",
       "icon": "star",
-      "value": 0,
-      "max": 10,
-      "text": "",
       "rules": [],
       "locked": true
     },
@@ -343,9 +331,6 @@
       "y": 300,
       "color": "gray",
       "icon": "clock",
-      "value": 1,
-      "max": 10,
-      "text": "",
       "rules": [],
       "locked": true
     },
@@ -357,9 +342,6 @@
       "name": "ターン終了",
       "color": "gray",
       "icon": "cycle",
-      "value": 0,
-      "max": 10,
-      "text": "",
       "rules": [
         {
           "conditions": [],
