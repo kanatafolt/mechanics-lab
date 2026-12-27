@@ -1,3 +1,12 @@
+import { FloatingWindow } from "./FloatingWindow";
+import {
+  bounds,
+  grouping,
+  regroup,
+  pruneGroups,
+  rotateSelection,
+} from "./groups";
+import { ExternalLink, FlipHorizontal2 } from "lucide-react";
 import { Stopwatches } from "./stopwatch";
 import { sound, unlockAudio } from "./sounds";
 import { Volume2, VolumeX } from "lucide-react";
@@ -37,7 +46,7 @@ import "./style.css";
 const uid = () => crypto.randomUUID();
 const blank = () => ({
   name: "無題の試作",
-  version: 7,
+  version: 8,
   id: uid(),
   elements: [],
 });
@@ -79,10 +88,10 @@ import {
   align,
   deckAction,
 } from "./board";
-import { Inspector, Palette } from "./inspector";
+import { Inspector, Palette, Placement } from "./inspector";
 import "./table.css";
 import "./refinement.css";
-import { FloatingGlobals, Globals, HiddenStats } from "./globals";
+import { Globals, HiddenStats } from "./globals";
 const key = "mechanics-lab:autosave";
 const read = (k) => {
   try {
@@ -284,6 +293,10 @@ function App() {
     [saveError, failed] = useState(false);
   const globals = session ? playGlobals : editorGlobals,
     expand = session ? openPlayGlobals : openEditorGlobals;
+  const [pins, setPins] = useState([]);
+  function pin(keys) {
+    setPins((old) => [...old.filter((a) => a.join() !== keys.join()), keys]);
+  }
   function select(next) {
     parent(null);
     setIds(next);
@@ -387,6 +400,11 @@ function App() {
   const items = ids.map(get).filter(Boolean),
     current = items[0],
     id = current?.id;
+  const selection = items.map((e) => e.id);
+  function pick(key) {
+    if (ids.includes(key)) return [key];
+    return data.groups?.find((g) => g.members.includes(key))?.members || [key];
+  }
   const shown = drag?.els || els;
   const order = layerOrder(shown);
   const scales = React.useMemo(() => pawnScales(shown), [shown]);
@@ -427,77 +445,251 @@ function App() {
 
   const directMeter = useRef(null);
   const rightDrag = useRef(false);
-  function dropParameter(parameter) {
-    mutate((es) => {
-      freezeReferences(es, id, parameter);
-      const e = es.find((t) => t.id === id);
-      e.parameters = e.parameters.filter((p) => p.id !== parameter);
-    });
-  }
-  const deckTools = {
-    copy(card) {
-      const next = structuredClone(doc);
-      const copies = duplicateGroup(next.elements, [card], types, uid);
-      if (!copies) {
-        notify("最大 150 要素です");
-        return card;
-      }
-      change(next);
-      return copies[0];
-    },
-    remove(card) {
-      const stack = members(els, current).reverse(),
-        index = stack.findIndex((c) => c.id === card);
-      mutate((es, next) => {
-        freezeReferences([...es, ...(next.sets || [])], card);
-        es.splice(
-          es.findIndex((t) => t.id === card),
-          1,
-        );
+  const { patch, edit, duplicate, remove, movePieces, inspector, groupButton } =
+    commands(selection);
+  function commands(ids, floating = false) {
+    const items = ids.map(get),
+      current = items[0],
+      id = current?.id;
+    const { label, exact } = grouping(data, ids);
+    const groupButton = (
+      <button
+        className="groupButton"
+        onClick={() => mutate((_, d) => regroup(d, ids, uid))}
+      >
+        {label}
+      </button>
+    );
+    const runAction = (kind) => action(kind, ids);
+    function dropParameter(parameter) {
+      mutate((es) => {
+        freezeReferences(es, id, parameter);
+        const e = es.find((t) => t.id === id);
+        e.parameters = e.parameters.filter((p) => p.id !== parameter);
       });
-      return stack[index + 1]?.id || stack[index - 1]?.id;
-    },
-    drag(card, x, y, done, list, before) {
-      const r = board.current.getBoundingClientRect();
-      const onBoard = x >= r.left && x < r.right && y >= r.top && y <= r.bottom;
-      const [px, py] = point(x, y);
-      const c = { ...get(card), flipped: false, angle: 0 };
-      delete c.zone;
-      place(c, px - dimensions(c)[0] / 2, py - dimensions(c)[1] / 2);
-      if (snap) snapPiece(c);
-      if (!done) {
-        preview(
-          onBoard
-            ? { ghost: c, marker: handMarker(els, [card], px, py) }
-            : null,
-        );
-        return;
-      }
-      preview(null);
-      if (list)
-        mutate((es) => {
-          const order = members(es, current).reverse();
-          reorder(order, [card], before);
-          let i = order.length;
-          es.forEach((e, j) => {
-            if (e.zone === current.id) es[j] = order[--i];
-          });
-        });
-      else if (get(card).locked) notify("位置が固定されています");
-      else if (onBoard)
-        mutate((es) => {
+    }
+    const deckTools = {
+      copy(card) {
+        const next = structuredClone(doc);
+        const copies = duplicateGroup(next.elements, [card], types, uid);
+        if (!copies) {
+          notify("最大 150 要素です");
+          return card;
+        }
+        change(next);
+        return copies[0];
+      },
+      remove(card) {
+        const stack = members(els, current).reverse(),
+          index = stack.findIndex((c) => c.id === card);
+        mutate((es, next) => {
+          freezeReferences([...es, ...(next.sets || [])], card);
           es.splice(
             es.findIndex((t) => t.id === card),
             1,
           );
-          es.push(c);
-          attach(es, [card], px, py);
         });
-    },
-    cancel() {
-      preview(null);
-    },
-  };
+        return stack[index + 1]?.id || stack[index - 1]?.id;
+      },
+      drag(card, x, y, done, list, before) {
+        const r = board.current.getBoundingClientRect();
+        const onBoard =
+          x >= r.left && x < r.right && y >= r.top && y <= r.bottom;
+        const [px, py] = point(x, y);
+        const c = { ...get(card), flipped: false, angle: 0 };
+        delete c.zone;
+        place(c, px - dimensions(c)[0] / 2, py - dimensions(c)[1] / 2);
+        if (snap) snapPiece(c);
+        if (!done) {
+          preview(
+            onBoard
+              ? { ghost: c, marker: handMarker(els, [card], px, py) }
+              : null,
+          );
+          return;
+        }
+        preview(null);
+        if (list)
+          mutate((es) => {
+            const order = members(es, current).reverse();
+            reorder(order, [card], before);
+            let i = order.length;
+            es.forEach((e, j) => {
+              if (e.zone === current.id) es[j] = order[--i];
+            });
+          });
+        else if (get(card).locked) notify("位置が固定されています");
+        else if (onBoard)
+          mutate((es) => {
+            es.splice(
+              es.findIndex((t) => t.id === card),
+              1,
+            );
+            es.push(c);
+            attach(es, [card], px, py);
+          });
+      },
+      cancel() {
+        preview(null);
+      },
+    };
+    function patch(p) {
+      if ("value" in p || "mode" in p)
+        results((old) => ({ ...old, [id]: null }));
+      mutate((es) =>
+        es.forEach((e) => {
+          if (ids.includes(e.id)) {
+            if (p.textMode === "memo" && e.textMode !== "memo") {
+              e.memo ??= e.name;
+              e.h = Math.max(160, e.h || 0);
+            }
+            Object.assign(e, p);
+          }
+        }),
+      );
+    }
+    function edit(p) {
+      if (p.color && !session)
+        for (const t of items) {
+          try {
+            localStorage.setItem("lab-color:" + t.type, p.color);
+          } catch {}
+        }
+
+      mutate((es) =>
+        es.forEach((e) => {
+          if (
+            !ids.includes(e.id) ||
+            ("text" in p && e.type !== "card") ||
+            ("memo" in p && e.type !== "text")
+          )
+            return;
+          if (e.type === "card" && e.flipped) e.back = { ...e.back, ...p };
+          else Object.assign(e, p);
+        }),
+      );
+    }
+    function duplicate() {
+      const next = structuredClone(doc);
+      const selected = duplicateGroup(
+        next.elements,
+        ids,
+        types,
+        uid,
+        next.groups,
+      );
+      if (!selected) return notify("最大 150 要素です");
+      if (snap) {
+        for (const e of next.elements)
+          if (selected.includes(e.id) && !e.zone) snapPiece(e);
+        layout(next.elements);
+      }
+      change(next);
+      select(selected);
+    }
+    function remove() {
+      const next = structuredClone(data),
+        all = next.elements;
+      const remaining = all.filter((e) => !ids.includes(e.id));
+      const owners = [...remaining, ...(next.sets || [])];
+      const refs = (r) =>
+        [...r.conditions, ...r.effects].some((a) => ids.includes(a.target));
+      if (
+        owners.some((e) => e.rules.some(refs)) &&
+        !confirm("この要素を参照するルールも削除しますか？")
+      )
+        return;
+      for (const e of owners) e.rules = e.rules.filter((r) => !refs(r));
+      for (const key of ids)
+        freezeReferences([...all, ...(next.sets || [])], key);
+      const es = remaining;
+      for (const e of es) {
+        for (const k of ["owner", "hand", "zone"])
+          if (ids.includes(e[k])) delete e[k];
+      }
+      commit({ ...next, elements: es });
+      select([]);
+    }
+    function movePieces(to) {
+      const z = get(to);
+      const targets = items.filter(
+        (e) =>
+          !e.locked &&
+          (e.type === "card" ||
+            (e.type === "token" && (!z || z.type === "mat"))),
+      );
+      if (!targets.length)
+        return notify("移動する要素の位置固定を解除してください");
+      cue(targets[0].type);
+      mutate((es) =>
+        attach(
+          es,
+          targets.map((e) => e.id),
+          z?.x ?? -9999,
+          z?.y ?? -9999,
+          z,
+        ),
+      );
+    }
+
+    function inspector() {
+      return (
+        <Inspector
+          popout={floating ? null : () => pin(ids)}
+          group={exact}
+          groupButton={groupButton}
+          rename={(name) =>
+            mutate((_, d) => {
+              d.groups.find((g) => g.id === exact.id).name = name;
+            })
+          }
+          back={
+            !floating && parentId && get(parentId)
+              ? () => select([parentId])
+              : null
+          }
+          drill={floating ? pin : drill}
+          movePieces={movePieces}
+          clock={current?.type === "timer" ? clocks.get(current.id) : null}
+          data={data}
+          toggleTag={(tag) => {
+            const remove = items.every((e) => e.tags?.includes(tag));
+            mutate((es) => {
+              for (const e of es)
+                if (ids.includes(e.id)) {
+                  const tags = new Set(e.tags);
+                  if (remove) tags.delete(tag);
+                  else tags.add(tag);
+                  e.tags = [...tags];
+                }
+            });
+          }}
+          {...{
+            items,
+            deckTools,
+            dropParameter,
+            els,
+            edit,
+            patch,
+            action: runAction,
+            notify,
+            remove,
+            duplicate,
+            select,
+          }}
+        />
+      );
+    }
+    return {
+      patch,
+      edit,
+      duplicate,
+      remove,
+      movePieces,
+      inspector,
+      groupButton,
+    };
+  }
   function handMarker(es, group, x, y) {
     if (!group.some((key) => get(key)?.type === "card")) return;
     const hand = es.findLast(
@@ -512,6 +704,7 @@ function App() {
     timer.current = setTimeout(() => say(""), 2300);
   }
   function change(next) {
+    pruneGroups(next);
     past.current = [...past.current.slice(-79), doc];
     future.current = [];
     write(next);
@@ -540,41 +733,6 @@ function App() {
       inline(null);
     }
   }
-  function patch(p) {
-    if ("value" in p || "mode" in p) results((old) => ({ ...old, [id]: null }));
-    mutate((es) =>
-      es.forEach((e) => {
-        if (ids.includes(e.id)) {
-          if (p.textMode === "memo" && e.textMode !== "memo") {
-            e.memo ??= e.name;
-            e.h = Math.max(160, e.h || 0);
-          }
-          Object.assign(e, p);
-        }
-      }),
-    );
-  }
-  function edit(p) {
-    if (p.color && !session)
-      for (const t of items) {
-        try {
-          localStorage.setItem("lab-color:" + t.type, p.color);
-        } catch {}
-      }
-
-    mutate((es) =>
-      es.forEach((e) => {
-        if (
-          !ids.includes(e.id) ||
-          ("text" in p && e.type !== "card") ||
-          ("memo" in p && e.type !== "text")
-        )
-          return;
-        if (e.type === "card" && e.flipped) e.back = { ...e.back, ...p };
-        else Object.assign(e, p);
-      }),
-    );
-  }
   function resetView() {
     scale(1);
     move([0, 0]);
@@ -590,7 +748,7 @@ function App() {
     return [810 - pan[0] / z, 570 - pan[1] / z];
   }
   function focus(e) {
-    select([e.id]);
+    select(pick(e.id));
     move([
       (810 - e.x - extent(e)[0] / 2) * z,
       (570 - e.y - extent(e)[1] / 2) * z,
@@ -636,41 +794,6 @@ function App() {
     });
     select([e.id]);
     show("");
-  }
-  function duplicate() {
-    const next = structuredClone(doc);
-    const selected = duplicateGroup(next.elements, ids, types, uid);
-    if (!selected) return notify("最大 150 要素です");
-    if (snap) {
-      for (const e of next.elements)
-        if (selected.includes(e.id) && !e.zone) snapPiece(e);
-      layout(next.elements);
-    }
-    change(next);
-    select(selected);
-  }
-  function remove() {
-    const next = structuredClone(data),
-      all = next.elements;
-    const remaining = all.filter((e) => !ids.includes(e.id));
-    const owners = [...remaining, ...(next.sets || [])];
-    const refs = (r) =>
-      [...r.conditions, ...r.effects].some((a) => ids.includes(a.target));
-    if (
-      owners.some((e) => e.rules.some(refs)) &&
-      !confirm("この要素を参照するルールも削除しますか？")
-    )
-      return;
-    for (const e of owners) e.rules = e.rules.filter((r) => !refs(r));
-    for (const key of ids)
-      freezeReferences([...all, ...(next.sets || [])], key);
-    const es = remaining;
-    for (const e of es) {
-      for (const k of ["owner", "hand", "zone"])
-        if (ids.includes(e[k])) delete e[k];
-    }
-    commit({ ...next, elements: es });
-    select([]);
   }
   function toggle() {
     playPast.current = [];
@@ -941,17 +1064,13 @@ function App() {
     }
     if (kind === "flip" || kind === "rotate") {
       const next = structuredClone(data);
-      for (const e of next.elements.filter(
-        (a) =>
-          targets.includes(a.id) && (kind === "rotate" || a.type === "card"),
-      )) {
-        if (kind === "flip") e.flipped = !e.flipped;
-        else {
-          const [w, h] = extent(e);
-          e.angle = ((e.angle || 0) + 90) % 360;
-          place(e, e.x + (w - h) / 2, e.y + (h - w) / 2);
-        }
-      }
+      if (kind === "rotate") {
+        if (!rotateSelection(next.elements, targets))
+          return notify("回転後の高さが配置範囲を超えます");
+      } else
+        for (const e of next.elements)
+          if (targets.includes(e.id) && e.type === "card")
+            e.flipped = !e.flipped;
       commit(next);
     }
   }
@@ -1097,6 +1216,19 @@ function App() {
         ev.isComposing
       )
         return;
+      if (cmd && key === "a") {
+        ev.preventDefault();
+        cancelClick();
+        pop(null);
+        if (!ev.repeat)
+          select(
+            (items.length === 1 && zone(current)
+              ? members(els, current)
+              : els
+            ).map((e) => e.id),
+          );
+        return;
+      }
       if (ev.code === "Space") {
         if (!ev.repeat) space.current = true;
         ev.preventDefault();
@@ -1187,7 +1319,7 @@ function App() {
         ? ids
         : additive
           ? [...ids, e.id]
-          : [e.id]
+          : pick(e.id)
       : [];
     const g = (gesture.current = {
       e,
@@ -1205,7 +1337,7 @@ function App() {
         !redirected &&
         direct &&
         ev.target.closest("[data-field]")?.dataset.field,
-      bar: ev.target.closest(".track"),
+      bar: session || group.length === 1 ? ev.target.closest(".track") : null,
       last: [x, y],
       direction: 0,
       turns: 0,
@@ -1298,7 +1430,12 @@ function App() {
         select([
           ...new Set([
             ...(g.additive ? g.initial : []),
-            ...hits.map((t) => t.id),
+            ...hits.flatMap((t) =>
+              g.additive
+                ? [t.id]
+                : data.groups?.find((group) => group.members.includes(t.id))
+                    ?.members || [t.id],
+            ),
           ]),
         ]);
         preview({ rect });
@@ -1395,8 +1532,10 @@ function App() {
       } else if (g.additive)
         select(g.selected ? ids.filter((i) => i !== e.id) : g.group);
       else {
-        select([e.id]);
-        tap(e, g);
+        const next = g.selected ? [e.id] : g.group;
+        select(next);
+        if (session || (g.group.length === 1 && next.length === 1)) tap(e, g);
+        else cancelClick();
       }
     }
     if (done) {
@@ -1415,10 +1554,11 @@ function App() {
       pop(null);
       return;
     }
-    if (!ids.includes(e.id)) select([e.id]);
+    if (!ids.includes(e.id)) select(pick(e.id));
     pop({ kind: "menu", x: ev.clientX, y: ev.clientY, id: e.id });
   }
   function load(d) {
+    setPins([]);
     say("");
     expand(false);
     inspect(null);
@@ -1511,8 +1651,8 @@ function App() {
         onContextMenu={(ev) => context(ev, handHit(ev, e))}
         onKeyDown={(ev) => {
           if (ev.target === ev.currentTarget && ev.key === "Enter") {
-            select([e.id]);
-            tap(e, { selected });
+            select(pick(e.id));
+            if (session || pick(e.id).length === 1) tap(e, { selected });
           }
         }}
       >
@@ -1551,7 +1691,7 @@ function App() {
                   : null
               }
               control={(op) => {
-                if (!session) select([e.id]);
+                if (!session) select(pick(e.id));
                 control(e.id, op);
               }}
               e={f}
@@ -1670,26 +1810,6 @@ function App() {
           }}
         />
       </div>
-    );
-  }
-  function movePieces(to) {
-    const z = get(to);
-    const targets = items.filter(
-      (e) =>
-        !e.locked &&
-        (e.type === "card" || (e.type === "token" && (!z || z.type === "mat"))),
-    );
-    if (!targets.length)
-      return notify("移動する要素の位置固定を解除してください");
-    cue(targets[0].type);
-    mutate((es) =>
-      attach(
-        es,
-        targets.map((e) => e.id),
-        z?.x ?? -9999,
-        z?.y ?? -9999,
-        z,
-      ),
     );
   }
   function sortZone(e) {
@@ -1834,6 +1954,11 @@ function App() {
                   show("right");
                 })}
                 <hr />
+                {cmd("プロパティをポップアップ", () => pin(selection))}
+                {!single &&
+                  cmd(grouping(doc, selection).label, () =>
+                    mutate((_, d) => regroup(d, selection, uid)),
+                  )}
                 {cmd("複製", duplicate)}
                 {cmd("削除", remove)}
               </>
@@ -1867,7 +1992,7 @@ function App() {
   return (
     <>
       <header className={session ? "testing" : ""}>
-        <img src={dark ? "./mark-dark.svg" : "./mark.svg"} width="32" />
+        <img src="./mark.svg?v=8" width="32" />
         <b className="brand">Mechanics Lab</b>
         {session && <span className="testBadge">テスト中</span>}
         <i />
@@ -2067,7 +2192,7 @@ function App() {
                           ? ids.includes(e.id)
                             ? ids.filter((i) => i !== e.id)
                             : [...ids, e.id]
-                          : [e.id],
+                          : pick(e.id),
                       );
                       show("right");
                     }}
@@ -2137,6 +2262,28 @@ function App() {
               }
             />
             {shown.map((e) => renderPiece(e))}
+            {data.groups?.map((g) => {
+              if (!g.members.every((key) => ids.includes(key))) return null;
+              const visible = shown.filter(
+                (e) => g.members.includes(e.id) && !hidden(e),
+              );
+              if (!visible.length) return null;
+              const { x, y, width, height } = bounds(visible);
+              return (
+                <div
+                  key={g.id}
+                  className="groupBox"
+                  style={{
+                    left: x - 818,
+                    top: y - 578,
+                    width: width + 16,
+                    height: height + 16,
+                  }}
+                >
+                  <span>{g.name || "グループ"}</span>
+                </div>
+              );
+            })}
             {drag?.ghost && renderPiece(drag.ghost, true)}
             {drag?.rect && (
               <div
@@ -2153,7 +2300,36 @@ function App() {
           {!els.length && !drag && (
             <p className="empty">「要素を追加」から配置してみましょう</p>
           )}
-          {items.length > 1 && <div className="toolbar">{alignTools()}</div>}
+          {items.length > 1 && (
+            <div className="toolbar">
+              <Placement
+                items={items}
+                action={action}
+                patch={patch}
+                align={alignTools()}
+              >
+                {items.some((e) => e.type === "card") && (
+                  <Tool
+                    icon={FlipHorizontal2}
+                    title="裏返す"
+                    onClick={() => action("flip")}
+                  />
+                )}
+                {!session && (
+                  <>
+                    {groupButton}
+                    <Tool
+                      title="プロパティをポップアップ"
+                      icon={ExternalLink}
+                      onClick={() => pin(selection)}
+                    />
+                    <Tool title="複製" icon={Copy} onClick={duplicate} />
+                    <Tool title="削除" icon={Trash2} onClick={remove} />
+                  </>
+                )}
+              </Placement>
+            </div>
+          )}
           {quick()}
           <div className="zoom flex">
             <Tool
@@ -2234,52 +2410,47 @@ function App() {
               </div>
             </>
           ) : (
-            <Inspector
-              back={parentId && get(parentId) ? () => select([parentId]) : null}
-              drill={drill}
-              movePieces={movePieces}
-              clock={current?.type === "timer" ? clocks.get(current.id) : null}
-              data={data}
-              toggleTag={(tag) => {
-                const remove = items.every((e) => e.tags?.includes(tag));
-                mutate((es) => {
-                  for (const e of es)
-                    if (ids.includes(e.id)) {
-                      const tags = new Set(e.tags);
-                      if (remove) tags.delete(tag);
-                      else tags.add(tag);
-                      e.tags = [...tags];
-                    }
-                });
-              }}
-              {...{
-                items,
-                deckTools,
-                dropParameter,
-                els,
-                edit,
-                patch,
-                action,
-                notify,
-                remove,
-                duplicate,
-                select,
-              }}
-            />
+            inspector()
           )}
         </aside>
       </main>
-      {editorGlobals && (
-        <FloatingGlobals hidden={!!session}>
-          <Globals
-            data={doc}
-            commit={change}
-            notify={notify}
+      <div className="windowDock" hidden={!!session}>
+        {editorGlobals && (
+          <FloatingWindow
+            title="グローバル設定"
+            icon={Globe2}
             close={() => openEditorGlobals(false)}
-            paste={(id) => action("paste", [id])}
-          />
-        </FloatingGlobals>
-      )}
+          >
+            <Globals
+              data={doc}
+              commit={change}
+              notify={notify}
+              close={() => openEditorGlobals(false)}
+              paste={(id) => action("paste", [id])}
+            />
+          </FloatingWindow>
+        )}
+        {pins.map((keys, i) => {
+          if (!keys.every(get)) return null;
+          const e = get(keys[0]);
+          const title =
+            keys.length > 1
+              ? grouping(data, keys).exact?.name ||
+                keys.length + " 件のプロパティ"
+              : e.name || types[e.type][0];
+          return (
+            <FloatingWindow
+              key={keys.join()}
+              offset={30 * (1 + (i % 6))}
+              title={title}
+              icon={SlidersHorizontal}
+              close={() => setPins((old) => old.filter((a) => a !== keys))}
+            >
+              {commands(keys, true).inspector()}
+            </FloatingWindow>
+          );
+        })}
+      </div>
       {hover && !drag && !popup && !modal && (
         <HiddenStats e={get(hover.id)} rect={hover.rect} icons={icons} />
       )}
@@ -2330,6 +2501,10 @@ function App() {
             ) : modal === "ショートカット一覧" ? (
               <div className="keys">
                 {[
+                  [
+                    "Ctrl / ⌘ + A",
+                    "全選択（マット・手札・デッキ選択時は中身）",
+                  ],
                   ["Ctrl / ⌘ + D", "選択した要素を複製"],
                   ["Ctrl / ⌘ + S", "JSON 入出力を開く"],
                   ["Ctrl / ⌘ + Z", "編集・プレイを元に戻す"],
@@ -2371,6 +2546,13 @@ function App() {
                   ルールはクリック時に上から順に判定し、すべての条件を満たすと効果を順に実行します。カードの四隅やコマの名前の下に固有値を表示できます。非表示の値はマウスを重ねて確認できます。
                 </p>
                 <p>
+                  複数選択して「グループ化」を押すと、右のプロパティで名前を変更できます。グループ内の要素をもう一度クリックすると単体で選べます。Shift
+                  を押しながらクリックすると、個別に選択を追加・解除できます。
+                </p>
+                <p>
+                  プロパティ右上の矢印で別ウィンドウを開きます。タイトルバーをクリックすると折りたたみ、ドラッグすると移動、最小化すると右下に収納できます。
+                </p>
+                <p>
                   右上の地球アイコンでグローバル設定を開きます。タグを作り、プロパティで要素に付けると、効果で種別とタグを選んでまとめて操作できます。ルールセットは効果から呼び出すか、プレイ中に直接実行できます。
                 </p>
                 <p>
@@ -2394,7 +2576,7 @@ function App() {
                 <p>
                   編集内容を書き出すか、JSON を貼り付けて読み込めます。{" "}
                   <a href="./mechanics.schema.json" download>
-                    スキーマ v7
+                    スキーマ v8
                   </a>
                 </p>
                 <div className="flex">

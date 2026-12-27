@@ -8,7 +8,7 @@
   ],
   "properties": {
     "version": {
-      "const": 7
+      "const": 8
     },
     "id": {
       "type": "string",
@@ -23,6 +23,26 @@
       "maxItems": 150,
       "items": {
         "$ref": "#/definitions/element"
+      }
+    },
+    "groups": {
+      "type": "array",
+      "maxItems": 75,
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "members"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "$ref": "#/properties/id" },
+          "name": { "$ref": "#/properties/name" },
+          "members": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 150,
+            "uniqueItems": true,
+            "items": { "$ref": "#/properties/id" }
+          }
+        }
       }
     },
     "globals": {

@@ -101,7 +101,7 @@ export function freezeReferences(elements, id, parameter) {
     }
 }
 function migrate(data, warn) {
-  data.version = 7;
+  data.version = 8;
   if (!Array.isArray(data.elements)) return;
   let literals = 0,
     removed = 0;
@@ -142,7 +142,7 @@ function migrate(data, warn) {
 export function parse(text, warn = () => {}) {
   const data = JSON.parse(text);
   if ([1, 2, 3].includes(data?.version)) migrate(data, warn);
-  if ([4, 5, 6].includes(data?.version)) data.version = 7;
+  if ([4, 5, 6, 7].includes(data?.version)) data.version = 8;
   if (!validate(data)) {
     const err = validate.errors[0];
     throw Error(
@@ -154,6 +154,14 @@ export function parse(text, warn = () => {}) {
     );
   }
   const ids = new Set();
+  const available = new Set(data.elements.map((e) => e.id));
+  for (const g of data.groups || []) {
+    if (ids.has(g.id)) throw Error("グループIDが重複しています");
+    ids.add(g.id);
+    for (const id of g.members)
+      if (!available.delete(id))
+        throw Error("グループ内の要素が存在しないか複数所属しています");
+  }
   const all = targets(data),
     tags = new Set(data.tags?.map((t) => t.id));
   for (const e of [...all, ...(data.tags || [])]) {

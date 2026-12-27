@@ -31,11 +31,14 @@ export const extent = (e) =>
   e.angle % 180 ? dimensions(e).reverse() : dimensions(e);
 export const inside = (x, y, e) =>
   x >= e.x && x <= e.x + extent(e)[0] && y >= e.y && y <= e.y + extent(e)[1];
+export function fitRect(x, y, w, h) {
+  return {
+    x: clamp(Math.round(x), -3240, 4860 - w),
+    y: clamp(Math.round(y), -2280, 3420 - h),
+  };
+}
 export function place(e, x, y) {
-  const [w, h] = extent(e);
-  e.x = clamp(Math.round(x), -3240, 4860 - w);
-  e.y = clamp(Math.round(y), -2280, 3420 - h);
-  return e;
+  return Object.assign(e, fitRect(x, y, ...extent(e)));
 }
 export const members = (els, z) => els.filter((e) => e.zone === z.id);
 // Coordinates in a rotated container are relative to its unrotated top left.
@@ -327,7 +330,7 @@ export function numberedName(base, used) {
   while (used.has(base + " " + n)) n++;
   return base + " " + n;
 }
-export function duplicateGroup(els, ids, names, uid) {
+export function duplicateGroup(els, ids, names, uid, groups = []) {
   const source = els.filter((e) => ids.includes(e.id) || ids.includes(e.zone));
   if (els.length + source.length > 150) return null;
   const map = new Map(source.map((e) => [e.id, uid()]));
@@ -365,6 +368,14 @@ export function duplicateGroup(els, ids, names, uid) {
     els.push(place(e, e.x + 32, e.y + 32));
   }
   layout(els);
+  for (const g of groups.slice()) {
+    if (g.members.every((id) => map.has(id)))
+      groups.push({
+        ...g,
+        id: uid(),
+        members: g.members.map((id) => map.get(id)),
+      });
+  }
   return ids.map((id) => map.get(id)).filter(Boolean);
 }
 

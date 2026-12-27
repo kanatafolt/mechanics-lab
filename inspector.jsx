@@ -1,3 +1,4 @@
+import { ExternalLink } from "lucide-react";
 import { TimerSettings } from "./timer";
 import React from "react";
 import {
@@ -489,7 +490,60 @@ function DeckList({ cards, select, deckTools }) {
     </>
   );
 }
+export function Placement({ items, action, patch, children, align }) {
+  const many = items.length > 1;
+  return (
+    <div className="placement">
+      <Tool
+        title="時計回りに 90° 回転"
+        icon={RotateCw}
+        onClick={() => action("rotate")}
+      />
+      <Tool
+        title={items.every((t) => t.locked) ? "位置固定を解除" : "位置を固定"}
+        icon={items.every((t) => t.locked) ? Lock : LockOpen}
+        className={items.every((t) => t.locked) ? "active" : ""}
+        onClick={() => patch({ locked: !items.every((t) => t.locked) })}
+      />
+      <Tool
+        title="最前面に表示"
+        icon={BringToFront}
+        onClick={() => action("front")}
+      />
+      <Tool
+        title="最背面に表示"
+        icon={SendToBack}
+        onClick={() => action("back")}
+      />
+      {align ||
+        (many && (
+          <>
+            <Tool
+              title="横一列"
+              icon={AlignHorizontalJustifyCenter}
+              onClick={() => action("row")}
+            />
+            <Tool
+              title="縦一列"
+              icon={AlignVerticalJustifyCenter}
+              onClick={() => action("column")}
+            />
+            <Tool
+              title="重ねる"
+              icon={Layers}
+              onClick={() => action("stack")}
+            />
+          </>
+        ))}
+      {children}
+    </div>
+  );
+}
 export function Inspector({
+  groupButton,
+  group,
+  rename,
+  popout,
   back,
   drill,
   movePieces,
@@ -552,6 +606,13 @@ export function Inspector({
         <div className="spacer" />
         {e && (
           <>
+            {popout && (
+              <Tool
+                title="プロパティをポップアップ"
+                icon={ExternalLink}
+                onClick={popout}
+              />
+            )}
             <Tool title="複製" icon={Copy} onClick={duplicate} />
             <Tool title="削除" icon={Trash2} onClick={remove} />
           </>
@@ -564,50 +625,21 @@ export function Inspector({
       ) : (
         <>
           <div className="pad">
-            <div className="placement">
-              <Tool
-                title="時計回りに 90° 回転"
-                icon={RotateCw}
-                onClick={() => action("rotate")}
-              />
-              <Tool
-                title={
-                  items.every((t) => t.locked) ? "位置固定を解除" : "位置を固定"
-                }
-                icon={items.every((t) => t.locked) ? Lock : LockOpen}
-                className={items.every((t) => t.locked) ? "active" : ""}
-                onClick={() => patch({ locked: !items.every((t) => t.locked) })}
-              />
-              <Tool
-                title="最前面に表示"
-                icon={BringToFront}
-                onClick={() => action("front")}
-              />
-              <Tool
-                title="最背面に表示"
-                icon={SendToBack}
-                onClick={() => action("back")}
-              />
-              {many && (
-                <>
-                  <Tool
-                    title="横一列"
-                    icon={AlignHorizontalJustifyCenter}
-                    onClick={() => action("row")}
+            <Placement {...{ items, action, patch }} />
+            {many && (
+              <div className="groupEdit">
+                {groupButton}
+                {group && (
+                  <input
+                    aria-label="グループ名"
+                    placeholder="グループ名"
+                    maxLength={48}
+                    value={group.name}
+                    onChange={(ev) => rename(ev.target.value)}
                   />
-                  <Tool
-                    title="縦一列"
-                    icon={AlignVerticalJustifyCenter}
-                    onClick={() => action("column")}
-                  />
-                  <Tool
-                    title="重ねる"
-                    icon={Layers}
-                    onClick={() => action("stack")}
-                  />
-                </>
-              )}
-            </div>
+                )}
+              </div>
+            )}
             {(cards.length > 0 ||
               (movable.length > 0 && destinations.length > 0)) && (
               <div className="line faces">
