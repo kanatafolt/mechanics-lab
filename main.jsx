@@ -1,3 +1,6 @@
+import { ArrowArt } from "./Extras";
+import { editPoint, anchors, attachable } from "./geometry";
+import { bagAction, portable, snapTile, mergeChips } from "./board";
 import { Heading, Side, Outliner } from "./Panels";
 import { syncOutline } from "./outline";
 import { takeOut } from "./board";
@@ -42,7 +45,15 @@ import {
   Check,
 } from "lucide-react";
 import sample from "./sample.json";
-import { freezeReferences, roll, parse, play, clamp } from "./engine";
+import {
+  serialize,
+  version,
+  freezeReferences,
+  roll,
+  parse,
+  play,
+  clamp,
+} from "./engine";
 import { types, icons, colors, Tool, Num, Piece, Rules } from "./parts";
 import "./style.css";
 const categories = [
@@ -59,13 +70,18 @@ const categories = [
       "hand",
       "deck",
       "timer",
+      "bag",
+      "tile",
+      "state",
+      "note",
+      "arrow",
     ],
   },
 ];
 const uid = () => crypto.randomUUID();
 const blank = () => ({
   name: "無題の試作",
-  version: 9,
+  version,
   id: uid(),
   elements: [],
 });
@@ -110,6 +126,7 @@ import {
 import { Inspector, Palette, Placement } from "./inspector";
 import "./table.css";
 import "./refinement.css";
+import "./extras.css";
 import { Globals, HiddenStats } from "./globals";
 const key = "mechanics-lab:autosave";
 const read = (k) => {
@@ -144,12 +161,34 @@ function create(type, x, y) {
       icon:
         { card: "star", die: "dice", deck: "cycle", timer: "clock" }[type] ||
         "none",
-      text: "",
       rules: [],
-      value: 1,
+      ...(type === "card" ? { text: "" } : {}),
+      ...(type === "counter" ? { value: 1, max: 10 } : {}),
+      ...(type === "tile" ? { shape: "square" } : {}),
+      ...(type === "state"
+        ? {
+            value: 0,
+            max: 1,
+            states: [
+              { name: "OFF", next: 1 },
+              { name: "ON", next: 0 },
+            ],
+          }
+        : {}),
+      ...(type === "note" ? { memo: "", color: "yellow" } : {}),
+      ...(type === "arrow"
+        ? {
+            start: { x: 0, y: 86, cx: 110, cy: 0 },
+            end: { x: 222, y: 0, cx: -110, cy: 0 },
+            w: 222,
+            h: 86,
+            color: "blue",
+          }
+        : {}),
       ...(type === "timer" ? { autoStart: true, precise: false } : {}),
-      ...(type === "die" ? { mode: "dice", count: 1, sides: 6 } : {}),
-      max: type === "die" ? 6 : 10,
+      ...(type === "die"
+        ? { mode: "dice", count: 1, sides: 6, value: 1, max: 6 }
+        : {}),
     },
     x - w / 2,
     y - h / 2,
@@ -416,7 +455,7 @@ function App() {
     };
   }, [clocks]);
   const get = (id) => els.find((e) => e.id === id);
-  const hidden = (e) => get(e.zone)?.type === "deck";
+  const hidden = (e) => ["deck", "bag"].includes(get(e.zone)?.type);
   const items = ids.map(get).filter(Boolean),
     current = items[0],
     id = current?.id;
@@ -541,6 +580,7 @@ function App() {
         else if (get(card).locked) notify("位置が固定されています");
         else if (onBoard)
           mutate((es) => {
+            lastPlaced.current = card;
             es.splice(
               es.findIndex((t) => t.id === card),
               1,
@@ -563,7 +603,23 @@ function App() {
               e.memo ??= e.name;
               e.h = Math.max(160, e.h || 0);
             }
-            Object.assign(e, p);
+            if (p.chips === false && e.chips) {
+              if (get(e.zone)?.type === "bag") delete e.zone;
+              delete e.bag;
+            }
+            if (e.type === "tile" && ("w" in p || "h" in p) && !p.shape) {
+              const [baseW, baseH] = naturalSize(e);
+              const scale = Math.max(
+                32 / baseH,
+                Math.min(
+                  4200 / baseH,
+                  4800 / baseW,
+                  p.w ? p.w / baseW : p.h / baseH,
+                ),
+              );
+              e.w = Math.round(baseW * scale);
+              e.h = Math.round(baseH * scale);
+            } else Object.assign(e, p);
           }
         }),
       );
@@ -581,7 +637,7 @@ function App() {
           if (
             !ids.includes(e.id) ||
             ("text" in p && e.type !== "card") ||
-            ("memo" in p && e.type !== "text")
+            ("memo" in p && !["text", "note"].includes(e.type))
           )
             return;
           if (e.type === "card" && e.flipped) e.back = { ...e.back, ...p };
@@ -605,6 +661,7 @@ function App() {
         layout(next.elements);
       }
       change(next);
+      lastPlaced.current = selected.at(-1);
       select(selected);
     }
     function remove() {
@@ -624,7 +681,7 @@ function App() {
         freezeReferences([...all, ...(next.sets || [])], key);
       const es = remaining;
       for (const e of es) {
-        for (const k of ["owner", "hand", "zone"])
+        for (const k of ["owner", "hand", "zone", "bag"])
           if (ids.includes(e[k])) delete e[k];
       }
       commit({ ...next, elements: es });
@@ -641,8 +698,9 @@ function App() {
       const targets = items.filter(
         (e) =>
           !e.locked &&
-          (e.type === "card" ||
-            (e.type === "token" && (!z || z.type === "mat"))),
+          (z.type === "bag"
+            ? portable(e)
+            : e.type === "card" || (e.type === "token" && z.type === "mat")),
       );
       if (!targets.length)
         return notify("移動する要素の位置固定を解除してください");
@@ -812,12 +870,23 @@ function App() {
     t.name = numberedName(types[type][0], new Set(els.map((t) => t.name)));
     return snap ? snapPiece(t) : t;
   }
-  function add(type, pos) {
+  const lastPlaced = useRef(null);
+  function add(type, pos, folder) {
     if (els.length >= 150) return notify("最大 150 要素です");
     const e = fresh(type, pos || center());
-    mutate((es) => {
+    const last = get(lastPlaced.current);
+    if (!pos && last && !hidden(last)) {
+      place(e, last.x + 32, last.y + 32);
+      if (snap) snapPiece(e);
+    }
+    lastPlaced.current = e.id;
+    mutate((es, next) => {
+      if (folder) next.outline.push({ id: e.id, parent: folder });
       es.push(e);
-      if (pos && ["card", "token"].includes(type)) attach(es, [e.id], ...pos);
+      if (pos && portable(e)) {
+        attach(es, [e.id], ...pos);
+        if (type === "tile" && !e.zone) snapTile(es, e);
+      }
     });
     select([e.id]);
     show("");
@@ -852,7 +921,7 @@ function App() {
         ],
         { duration: 190 },
       );
-    if (e.type === "die") {
+    if (e.type === "die" && e.mode !== "wheel") {
       el.animate(
         [0, -5, 5, -4, 3, -2, 0].map((n) => ({
           translate: n + "px",
@@ -906,6 +975,12 @@ function App() {
   }
   function run(e, delta) {
     if (!session) {
+      if (e.type === "state")
+        return mutate(
+          (es) =>
+            (es.find((t) => t.id === e.id).value = e.states[e.value].next),
+        );
+      if (e.type === "bag") return action("pick", [e.id]);
       if (e.type === "die") {
         const result = roll(e),
           { value } = result;
@@ -958,6 +1033,7 @@ function App() {
       ? members(es, d).map((c) => ({ id: c.id, x: c.x, y: c.y }))
       : null;
     const card = deckAction(es, d, act);
+    if (card && !session) lastPlaced.current = card.id;
     if (!n && act === "draw") notify("デッキは空です");
     else {
       motion.current = {
@@ -1047,6 +1123,24 @@ function App() {
     const first =
       get(targets[0]) || data.sets?.find((t) => t.id === targets[0]);
     if (!first) return;
+    if (kind === "pick" || kind === "gather") {
+      if (session && kind === "pick") return run(first);
+      cue("draw");
+      return mutate((es) => {
+        const t = es.find((e) => e.id === first.id);
+        const drawn = bagAction(es, t, kind);
+        if (drawn) lastPlaced.current = drawn.id;
+        if (drawn)
+          motion.current = {
+            id: t.id,
+            card: drawn.id,
+            x: t.x,
+            y: t.y,
+            act: "draw",
+          };
+        else if (kind === "pick") notify("袋は空です");
+      });
+    }
     if (kind === "front" || kind === "back")
       return mutate((es) =>
         reorder(
@@ -1112,7 +1206,7 @@ function App() {
     if (!["deck", "card"].includes(e.type)) {
       if (selecting) return;
       if (g.field) inline(g.field);
-      else if (session || e.type === "die") run(e);
+      else if (session || ["die", "bag", "state"].includes(e.type)) run(e);
       return;
     }
     if (pending.current?.id === e.id) {
@@ -1292,6 +1386,7 @@ function App() {
         ArrowDown: [0, step],
       }[ev.key];
       if (d) {
+        if (!session && !current.locked) lastPlaced.current = current.id;
         firstMove();
         if (!ev.repeat) cue("place");
         ev.preventDefault();
@@ -1363,10 +1458,12 @@ function App() {
       origin: pan,
       pan: space.current || grip || ev.button === 1 || ev.button === 2,
       right: ev.button === 2,
+      port: ev.target.dataset.port,
       handle: ev.target.dataset.handle,
       field:
         !redirected &&
-        direct &&
+        (direct ||
+          (session && e?.type === "note" && ev.target.closest(".noteBody"))) &&
         ev.target.closest("[data-field]")?.dataset.field,
       bar: session || group.length === 1 ? ev.target.closest(".track") : null,
       last: [x, y],
@@ -1473,7 +1570,9 @@ function App() {
       } else {
         const es = structuredClone(els),
           target = es.find((t) => t.id === e.id);
-        if (g.handle) {
+        if (g.port && !e.locked) {
+          editPoint(es, target, g.port, ...point(x, y), 19 / z, extent);
+        } else if (g.handle) {
           const l = g.handle.includes("l"),
             t = g.handle.includes("t"),
             [w, h] = extent(e),
@@ -1490,7 +1589,22 @@ function App() {
             );
           target.w = rot ? nh : nw;
           target.h = rot ? nw : nh;
-          place(target, e.x + (l ? w - nw : 0), e.y + (t ? h - nh : 0));
+          if (target.type === "tile") {
+            const [baseW, baseH] = naturalSize(target);
+            const scale = Math.max(
+              64 / baseH,
+              Math.min(
+                4200 / Math.max(baseW, baseH),
+                Math.abs(nw - w) > Math.abs(nh - h)
+                  ? nw / (rot ? baseH : baseW)
+                  : nh / (rot ? baseW : baseH),
+              ),
+            );
+            target.w = Math.round(baseW * scale);
+            target.h = Math.round(baseH * scale);
+          }
+          const [finalW, finalH] = extent(target);
+          place(target, e.x + (l ? w - finalW : 0), e.y + (t ? h - finalH : 0));
         } else {
           if (e.type === "deck") {
             const sx = x - g.last[0],
@@ -1516,6 +1630,12 @@ function App() {
               g.group.includes(t.id) &&
               !g.group.includes(t.zone),
           )) {
+            if (a.type === "arrow")
+              for (const p of [a.start, a.end])
+                if (!g.group.includes(p.target)) {
+                  delete p.target;
+                  delete p.port;
+                }
             delete a.zone;
             delete a.slot;
             if (anchor) {
@@ -1538,17 +1658,28 @@ function App() {
                 undefined,
                 g.stack,
               );
+            if (!e.locked && !target.zone && g.group.length === 1) {
+              if (e.type === "tile") {
+                snapTile(es, target);
+                layout(es);
+              }
+              if (e.chips && mergeChips(es, target, px, py))
+                place(target, e.x, e.y);
+            }
           }
         }
         if (done) {
+          if (g.port) layout(es);
           if (g.group.length === 1)
             dock({ id: e.id, x: target.x + extent(target)[0], y: target.y });
           if (g.shuffle || !e.locked) {
             cue(g.shuffle ? "shuffle" : e.type === "card" ? "card" : "place");
+            if (!session && !g.handle && !e.locked) lastPlaced.current = e.id;
             commit({ ...data, elements: es });
           }
         } else
           preview({
+            ports: g.port && !g.port.includes("control"),
             els: layout(es),
             group: e.locked ? [] : g.group.filter((k) => !get(k)?.locked),
             stack: g.stack,
@@ -1589,6 +1720,7 @@ function App() {
     pop({ kind: "menu", x: ev.clientX, y: ev.clientY, id: e.id });
   }
   function load(d) {
+    lastPlaced.current = null;
     setPins([]);
     say("");
     expand(false);
@@ -1604,7 +1736,7 @@ function App() {
     if (!d.elements.length) resetView();
     else all(d.elements);
   }
-  const jsonText = React.useMemo(() => JSON.stringify(doc, null, 2), [doc]);
+  const jsonText = React.useMemo(() => serialize(doc), [doc]);
   function dialog(name) {
     warn("");
     copy(false);
@@ -1613,7 +1745,7 @@ function App() {
   }
   function renderPiece(e, ghost = false) {
     const parent = shown.find((t) => t.id === e.zone);
-    if (parent?.type === "deck") return null;
+    if (["deck", "bag"].includes(parent?.type)) return null;
     const selected = ids.includes(e.id) && !ghost;
     const [ow, oh] = dimensions(e),
       [bw, bh] = extent(e);
@@ -1640,6 +1772,7 @@ function App() {
         aria-label={f.name || types[e.type][0]}
         className={[
           "frame",
+          e.type === "arrow" ? "arrowFrame" : "",
           zone(e) ? "container" : "",
           parent?.type === "hand" ? "inHand" : "",
           e.id === raised && parent?.type === "hand" && !drag
@@ -1656,11 +1789,14 @@ function App() {
           width: bw,
           height: bh,
           scale: scales.get(e.id),
-          zIndex: moving
-            ? e.type === "token"
-              ? 30100
-              : 30000
-            : order.get(e.id),
+          zIndex:
+            e.type === "arrow" && selected
+              ? 30002
+              : moving
+                ? e.type === "token"
+                  ? 30100
+                  : 30000
+                : order.get(e.id),
         }}
         onPointerEnter={(ev) => {
           if (
@@ -1689,10 +1825,17 @@ function App() {
         }}
       >
         <div className="lift">
+          {e.type === "arrow" && (
+            <div className={e.color}>
+              <ArrowArt e={e} selected={selected} />
+            </div>
+          )}
           <div
             className={[
               "piece",
               e.type,
+              e.chips ? "chips" : "",
+              e.mode === "wheel" ? "wheelMode" : "",
               f.color,
               e.icon === "none" ? "plain" : "",
               f.icon === "none" ? "noIcon" : "",
@@ -1729,7 +1872,9 @@ function App() {
               e={f}
               count={
                 zone(e)
-                  ? members(shown, e).filter((t) => t.type === "card").length
+                  ? members(shown, e).filter(
+                      (t) => e.type === "bag" || t.type === "card",
+                    ).length
                   : 0
               }
               pawnCount={
@@ -1764,6 +1909,7 @@ function App() {
               {!session &&
                 !e.locked &&
                 items.length === 1 &&
+                e.type !== "arrow" &&
                 ["tl", "tr", "bl", "br"].map((h) => (
                   <i key={h} data-handle={h} />
                 ))}
@@ -1844,6 +1990,22 @@ function App() {
       </div>
     );
   }
+  function splitChip(e, n) {
+    if (els.length >= 150) return notify("最大 150 要素です");
+    const next = structuredClone(data);
+    const [key] = duplicateGroup(next.elements, [e.id], types, uid);
+    const copy = next.elements.find((t) => t.id === key);
+    copy.value = n;
+    copy.locked = false;
+    delete copy.zone;
+    next.elements.find((t) => t.id === e.id).value -= n;
+    place(copy, e.x + extent(e)[0] + 12, e.y);
+    firstMove();
+    cue("place");
+    commit(next);
+    select([key]);
+    if (!session) lastPlaced.current = key;
+  }
   function release(sources, here = false, keys) {
     const next = structuredClone(data);
     const before = [];
@@ -1866,6 +2028,7 @@ function App() {
       before.length +
       " 件";
     if (session) entry(get(sources[0]).name, [label]);
+    else lastPlaced.current = before.at(-1).id;
     notify(label);
     commit(next);
   }
@@ -1950,7 +2113,58 @@ function App() {
                 <hr />
               </>
             )}
-            {e.type === "die" && cmd("ダイスを振る", () => run(e))}
+            {e.type === "bag" && (
+              <>
+                {cmd("無作為に取り出す", () => run(e))}
+                {cmd("すべて取り出す", () => release([e.id]))}
+                {cmd("すべて回収", () => action("gather", [e.id]))}
+                <hr />
+              </>
+            )}
+            {e.chips && e.value > 1 && (
+              <>
+                <form
+                  className="splitForm"
+                  onSubmit={(ev) => {
+                    ev.preventDefault();
+                    const n = ev.currentTarget.elements.quantity.valueAsNumber;
+                    if (Number.isInteger(n) && n > 0 && n < e.value) {
+                      pop(null);
+                      splitChip(e, n);
+                    }
+                  }}
+                >
+                  <input
+                    type="number"
+                    aria-label="分ける枚数"
+                    name="quantity"
+                    defaultValue={1}
+                    min={1}
+                    max={e.value - 1}
+                  />
+                  <button className="outline">枚を分ける</button>
+                </form>
+                {cmd("チップを1枚分ける", () => splitChip(e, 1))}
+                {cmd("チップを半分に分ける", () =>
+                  splitChip(e, Math.floor(e.value / 2)),
+                )}
+              </>
+            )}
+            {e.type === "state" && cmd("次の状態へ", () => run(e))}
+            {e.type === "note" &&
+              cmd("付箋に書き込む", () => {
+                select([e.id]);
+                inline("memo");
+              })}
+            {e.type === "die" &&
+              cmd(
+                e.mode === "wheel"
+                  ? "ルーレットを回す"
+                  : e.mode === "dice"
+                    ? "ダイスを振る"
+                    : "抽選",
+                () => run(e),
+              )}
             {session &&
               e.type !== "die" &&
               e.rules.length > 0 &&
@@ -1961,7 +2175,7 @@ function App() {
                 {cmd("値を減らす", () => run(e, -1))}
               </>
             )}
-            {items.some((a) => a.type === "card" || a.type === "token") && (
+            {items.some(portable) && (
               <>
                 {items.some((a) => a.type === "card") &&
                   cmd("裏返す", () => action("flip"))}
@@ -2162,7 +2376,7 @@ function App() {
       <main className={session ? "playing" : ""}>
         {!session && (
           <Side side="left" open={panel === "left"}>
-            <Heading>
+            <Heading title="要素を追加" icon={Box}>
               <Box />
               要素を追加
             </Heading>
@@ -2192,13 +2406,33 @@ function App() {
                               Math.hypot(ev.clientX - g.x, ev.clientY - g.y) > 4
                             )
                               g.moved = true;
-                            if (g.moved)
+                            if (g.moved) {
+                              const pane =
+                                ev.currentTarget.closest(".sideScroll");
+                              const box = pane.getBoundingClientRect();
+                              if (
+                                ev.clientX < box.right &&
+                                ev.clientY > box.bottom - 30
+                              )
+                                pane.scrollTop += 16;
+                              const hit = document.elementFromPoint(
+                                ev.clientX,
+                                ev.clientY,
+                              );
+                              if (hit?.closest(".layers"))
+                                return preview({
+                                  tree: true,
+                                  folder:
+                                    hit.closest("[data-folder]")?.dataset
+                                      .folder,
+                                });
                               preview({
                                 ghost: fresh(
                                   type,
                                   point(ev.clientX, ev.clientY),
                                 ),
                               });
+                            }
                           }}
                           onPointerUp={(ev) => {
                             const g = gesture.current;
@@ -2206,7 +2440,17 @@ function App() {
                             gesture.current = null;
                             preview(null);
                             const r = board.current.getBoundingClientRect();
+                            const hit = document.elementFromPoint(
+                              ev.clientX,
+                              ev.clientY,
+                            );
                             if (!g.moved) add(type);
+                            else if (hit?.closest(".layers"))
+                              add(
+                                type,
+                                null,
+                                hit.closest("[data-folder]")?.dataset.folder,
+                              );
                             else if (
                               ev.clientX >= r.left &&
                               ev.clientX <= r.right &&
@@ -2233,6 +2477,7 @@ function App() {
               ))}
             </div>
             <Outliner
+              drag={drag}
               key={doc.id}
               {...{ doc, ids, pick, focus, context, hidden, change }}
               select={(keys) => {
@@ -2322,6 +2567,16 @@ function App() {
                   </div>
                 );
               })}
+              {drag?.ports &&
+                attachable(shown, id).flatMap((t) =>
+                  anchors(t, extent).map(([x, y], i) => (
+                    <i
+                      key={t.id + ":" + i}
+                      className="portDot"
+                      style={{ left: x - 810, top: y - 570 }}
+                    />
+                  )),
+                )}
               {drag?.ghost && renderPiece(drag.ghost, true)}
               {drag?.rect && (
                 <div
@@ -2478,7 +2733,7 @@ function App() {
               />
             ) : session ? (
               <>
-                <Heading>
+                <Heading title="プレイログ" icon={Play}>
                   <Play />
                   プレイログ
                 </Heading>
@@ -2603,6 +2858,12 @@ function App() {
                   を押しながらクリックすると、個別に選択を追加・解除できます。
                 </p>
                 <p>
+                  チップはカウンターの表示形式、ルーレットは乱数の抽選モードから選べます。ステートマシンでは状態ごとの遷移先を設定できます。袋はクリックで1個抽選、右クリックで回収します。
+                </p>
+                <p>
+                  矢印は両端をドラッグして接続します。ベジェ曲線の黄色い点で曲がり方を調整できます。付箋はプレイ中も本文に書き込めます。
+                </p>
+                <p>
                   左右のカラムは境界をドラッグして幅を変更できます。見出しをクリックすると項目を折りたためます。アウトライナーでフォルダを作成し、要素やフォルダをドラッグして整理できます。フォルダ名のクリックで配下を全選択できます。
                 </p>
                 <p>
@@ -2635,7 +2896,7 @@ function App() {
                 <p>
                   編集内容を書き出すか、JSON を貼り付けて読み込めます。{" "}
                   <a href="./mechanics.schema.json" download>
-                    スキーマ v9
+                    スキーマ v{version}
                   </a>
                 </p>
                 <div className="flex">

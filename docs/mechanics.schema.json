@@ -8,11 +8,10 @@
   ],
   "properties": {
     "version": {
-      "const": 9
+      "const": 10
     },
     "id": {
-      "type": "string",
-      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+      "$ref": "#/definitions/id"
     },
     "name": {
       "type": "string",
@@ -30,12 +29,20 @@
       "maxItems": 300,
       "items": {
         "type": "object",
-        "required": ["id"],
+        "required": [
+          "id"
+        ],
         "additionalProperties": false,
         "properties": {
-          "id": { "$ref": "#/properties/id" },
-          "name": { "$ref": "#/properties/name" },
-          "parent": { "$ref": "#/properties/id" }
+          "id": {
+            "$ref": "#/properties/id"
+          },
+          "name": {
+            "$ref": "#/properties/name"
+          },
+          "parent": {
+            "$ref": "#/properties/id"
+          }
         }
       }
     },
@@ -44,17 +51,27 @@
       "maxItems": 75,
       "items": {
         "type": "object",
-        "required": ["id", "name", "members"],
+        "required": [
+          "id",
+          "name",
+          "members"
+        ],
         "additionalProperties": false,
         "properties": {
-          "id": { "$ref": "#/properties/id" },
-          "name": { "$ref": "#/properties/name" },
+          "id": {
+            "$ref": "#/properties/id"
+          },
+          "name": {
+            "$ref": "#/properties/name"
+          },
           "members": {
             "type": "array",
             "minItems": 2,
             "maxItems": 150,
             "uniqueItems": true,
-            "items": { "$ref": "#/properties/id" }
+            "items": {
+              "$ref": "#/properties/id"
+            }
           }
         }
       }
@@ -66,8 +83,7 @@
         "type": "object",
         "properties": {
           "id": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            "$ref": "#/definitions/id"
           },
           "name": {
             "type": "string",
@@ -104,8 +120,7 @@
         "type": "object",
         "properties": {
           "id": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            "$ref": "#/definitions/id"
           },
           "name": {
             "type": "string",
@@ -126,8 +141,7 @@
         "type": "object",
         "properties": {
           "id": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            "$ref": "#/definitions/id"
           },
           "name": {
             "type": "string",
@@ -137,11 +151,7 @@
             "const": "ruleset"
           },
           "rules": {
-            "type": "array",
-            "maxItems": 20,
-            "items": {
-              "$ref": "#/definitions/rule"
-            }
+            "$ref": "#/definitions/rules"
           }
         },
         "required": [
@@ -165,17 +175,13 @@
         "x",
         "y",
         "name",
-        "text",
         "color",
         "icon",
-        "value",
-        "max",
         "rules"
       ],
       "properties": {
         "id": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          "$ref": "#/definitions/id"
         },
         "type": {
           "enum": [
@@ -188,7 +194,12 @@
             "mat",
             "hand",
             "deck",
-            "timer"
+            "timer",
+            "state",
+            "tile",
+            "arrow",
+            "note",
+            "bag"
           ]
         },
         "x": {
@@ -210,75 +221,29 @@
           "maxLength": 180
         },
         "color": {
-          "enum": [
-            "blue",
-            "red",
-            "yellow",
-            "green",
-            "violet",
-            "gray"
-          ]
+          "$ref": "#/definitions/color"
         },
         "icon": {
-          "enum": [
-            "sword",
-            "swords",
-            "bolt",
-            "heart",
-            "flame",
-            "shield",
-            "cycle",
-            "star",
-            "none",
-            "dice",
-            "crown",
-            "gem",
-            "coins",
-            "key",
-            "lock",
-            "flag",
-            "target",
-            "trophy",
-            "skull",
-            "ghost",
-            "bug",
-            "leaf",
-            "moon",
-            "sun",
-            "snow",
-            "drop",
-            "mountain",
-            "anchor",
-            "compass",
-            "clock"
-          ]
+          "$ref": "#/definitions/icon"
         },
         "value": {
-          "type": "integer",
-          "minimum": -99999,
-          "maximum": 99999
+          "$ref": "#/definitions/value"
         },
         "max": {
-          "type": "integer",
-          "minimum": -99999,
-          "maximum": 99999
+          "$ref": "#/definitions/value"
         },
         "rules": {
-          "type": "array",
-          "maxItems": 20,
-          "items": {
-            "$ref": "#/definitions/rule"
-          }
+          "$ref": "#/definitions/rules"
         },
         "w": {
           "type": "integer",
           "minimum": 32,
-          "maximum": 4800
+          "maximum": 8100
         },
         "h": {
           "type": "integer",
           "minimum": 32,
-          "maximum": 4200
+          "maximum": 5700
         },
         "rows": {
           "type": "integer",
@@ -291,16 +256,13 @@
           "maximum": 20
         },
         "zone": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          "$ref": "#/definitions/id"
         },
         "owner": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          "$ref": "#/definitions/id"
         },
         "hand": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          "$ref": "#/definitions/id"
         },
         "slot": {
           "type": "integer",
@@ -330,48 +292,10 @@
               "maxLength": 180
             },
             "color": {
-              "enum": [
-                "blue",
-                "red",
-                "yellow",
-                "green",
-                "violet",
-                "gray"
-              ]
+              "$ref": "#/definitions/color"
             },
             "icon": {
-              "enum": [
-                "sword",
-                "swords",
-                "bolt",
-                "heart",
-                "flame",
-                "shield",
-                "cycle",
-                "star",
-                "none",
-                "dice",
-                "crown",
-                "gem",
-                "coins",
-                "key",
-                "lock",
-                "flag",
-                "target",
-                "trophy",
-                "skull",
-                "ghost",
-                "bug",
-                "leaf",
-                "moon",
-                "sun",
-                "snow",
-                "drop",
-                "mountain",
-                "anchor",
-                "compass",
-                "clock"
-              ]
+              "$ref": "#/definitions/icon"
             }
           },
           "additionalProperties": false
@@ -379,7 +303,8 @@
         "mode": {
           "enum": [
             "dice",
-            "random"
+            "random",
+            "wheel"
           ]
         },
         "sides": {
@@ -399,9 +324,7 @@
           "maximum": 20
         },
         "min": {
-          "type": "integer",
-          "minimum": -99999,
-          "maximum": 99999
+          "$ref": "#/definitions/value"
         },
         "parameters": {
           "type": "array",
@@ -417,13 +340,7 @@
           "type": "boolean"
         },
         "tags": {
-          "type": "array",
-          "maxItems": 64,
-          "items": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_-]{1,64}$"
-          },
-          "uniqueItems": true
+          "$ref": "#/definitions/tags"
         },
         "precise": {
           "type": "boolean",
@@ -456,6 +373,75 @@
         "memo": {
           "type": "string",
           "maxLength": 2000
+        },
+        "chips": {
+          "type": "boolean"
+        },
+        "shape": {
+          "enum": [
+            "square",
+            "hex"
+          ]
+        },
+        "curve": {
+          "type": "boolean"
+        },
+        "bag": {
+          "$ref": "#/definitions/id"
+        },
+        "states": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 24
+              },
+              "next": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 31
+              }
+            },
+            "required": [
+              "name",
+              "next"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "sectors": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 24
+              },
+              "weight": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 999
+              }
+            },
+            "required": [
+              "name",
+              "weight"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "start": {
+          "$ref": "#/definitions/point"
+        },
+        "end": {
+          "$ref": "#/definitions/point"
         }
       },
       "additionalProperties": false,
@@ -505,6 +491,226 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "state",
+                  "counter",
+                  "die"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "value",
+              "max"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "state"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "states"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "arrow"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "start",
+              "end"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "enum": [
+                  "wheel"
+                ]
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          },
+          "then": {
+            "required": [
+              "sectors"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "chips"
+            ]
+          },
+          "then": {
+            "properties": {
+              "type": {
+                "const": "counter"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "shape"
+            ]
+          },
+          "then": {
+            "properties": {
+              "type": {
+                "const": "tile"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "curve"
+            ]
+          },
+          "then": {
+            "properties": {
+              "type": {
+                "const": "arrow"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "states"
+            ]
+          },
+          "then": {
+            "properties": {
+              "type": {
+                "const": "state"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "start"
+            ]
+          },
+          "then": {
+            "properties": {
+              "type": {
+                "const": "arrow"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "end"
+            ]
+          },
+          "then": {
+            "properties": {
+              "type": {
+                "const": "arrow"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "sectors"
+            ]
+          },
+          "then": {
+            "properties": {
+              "type": {
+                "const": "die"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "mode"
+            ]
+          },
+          "then": {
+            "properties": {
+              "type": {
+                "const": "die"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "arrow"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "angle": {
+                "const": 0
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "w": {
+                "type": "integer",
+                "maximum": 4800
+              },
+              "h": {
+                "type": "integer",
+                "maximum": 4200
+              }
+            }
+          }
         }
       ]
     },
@@ -543,19 +749,16 @@
         "target": {
           "oneOf": [
             {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              "$ref": "#/definitions/id"
             },
             {
               "type": "object",
               "properties": {
                 "card": {
-                  "type": "string",
-                  "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                  "$ref": "#/definitions/id"
                 },
                 "parameter": {
-                  "type": "string",
-                  "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                  "$ref": "#/definitions/id"
                 }
               },
               "required": [
@@ -565,9 +768,7 @@
               "additionalProperties": false
             },
             {
-              "type": "integer",
-              "minimum": -99999,
-              "maximum": 99999
+              "$ref": "#/definitions/value"
             }
           ]
         },
@@ -600,19 +801,16 @@
             "target": {
               "oneOf": [
                 {
-                  "type": "string",
-                  "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                  "$ref": "#/definitions/id"
                 },
                 {
                   "type": "object",
                   "properties": {
                     "card": {
-                      "type": "string",
-                      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                      "$ref": "#/definitions/id"
                     },
                     "parameter": {
-                      "type": "string",
-                      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                      "$ref": "#/definitions/id"
                     }
                   },
                   "required": [
@@ -625,18 +823,13 @@
                   "type": "object",
                   "properties": {
                     "tag": {
-                      "type": "string",
-                      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                      "$ref": "#/definitions/id"
                     },
                     "kind": {
                       "enum": [
                         "counter",
                         "die",
-                        "card",
-                        "token",
-                        "hand",
-                        "mat",
-                        "deck"
+                        "state"
                       ]
                     }
                   },
@@ -667,26 +860,27 @@
             "target": {
               "oneOf": [
                 {
-                  "type": "string",
-                  "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                  "$ref": "#/definitions/id"
                 },
                 {
                   "type": "object",
                   "properties": {
                     "tag": {
-                      "type": "string",
-                      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                      "$ref": "#/definitions/id"
                     },
                     "kind": {
                       "enum": [
                         "counter",
                         "die",
+                        "state",
                         "card",
                         "token",
                         "hand",
                         "mat",
                         "deck",
-                        "timer"
+                        "timer",
+                        "bag",
+                        "tile"
                       ]
                     }
                   },
@@ -714,7 +908,10 @@
                 "stop",
                 "reset",
                 "toggle",
-                "lap"
+                "lap",
+                "advance",
+                "gather",
+                "pick"
               ]
             }
           },
@@ -730,51 +927,17 @@
       "type": "object",
       "properties": {
         "id": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          "$ref": "#/definitions/id"
         },
         "name": {
           "type": "string",
           "maxLength": 48
         },
         "value": {
-          "type": "integer",
-          "minimum": -99999,
-          "maximum": 99999
+          "$ref": "#/definitions/value"
         },
         "icon": {
-          "enum": [
-            "sword",
-            "swords",
-            "bolt",
-            "heart",
-            "flame",
-            "shield",
-            "cycle",
-            "star",
-            "none",
-            "dice",
-            "crown",
-            "gem",
-            "coins",
-            "key",
-            "lock",
-            "flag",
-            "target",
-            "trophy",
-            "skull",
-            "ghost",
-            "bug",
-            "leaf",
-            "moon",
-            "sun",
-            "snow",
-            "drop",
-            "mountain",
-            "anchor",
-            "compass",
-            "clock"
-          ]
+          "$ref": "#/definitions/icon"
         },
         "corner": {
           "enum": [
@@ -787,14 +950,7 @@
           ]
         },
         "color": {
-          "enum": [
-            "blue",
-            "red",
-            "yellow",
-            "green",
-            "violet",
-            "gray"
-          ]
+          "$ref": "#/definitions/color"
         }
       },
       "required": [
@@ -809,20 +965,16 @@
     "operand": {
       "oneOf": [
         {
-          "type": "integer",
-          "minimum": -99999,
-          "maximum": 99999
+          "$ref": "#/definitions/value"
         },
         {
           "type": "object",
           "properties": {
             "card": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              "$ref": "#/definitions/id"
             },
             "parameter": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              "$ref": "#/definitions/id"
             }
           },
           "required": [
@@ -839,12 +991,128 @@
           "additionalProperties": false,
           "properties": {
             "shared": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              "$ref": "#/definitions/id"
             }
           }
         }
       ]
+    },
+    "point": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "integer",
+          "minimum": -8100,
+          "maximum": 8100
+        },
+        "y": {
+          "type": "integer",
+          "minimum": -5700,
+          "maximum": 5700
+        },
+        "cx": {
+          "type": "integer",
+          "minimum": -16200,
+          "maximum": 16200
+        },
+        "cy": {
+          "type": "integer",
+          "minimum": -16200,
+          "maximum": 16200
+        },
+        "target": {
+          "$ref": "#/definitions/id"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "cx",
+        "cy"
+      ],
+      "additionalProperties": false,
+      "dependencies": {
+        "target": [
+          "port"
+        ],
+        "port": [
+          "target"
+        ]
+      }
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "icon": {
+      "enum": [
+        "sword",
+        "swords",
+        "bolt",
+        "heart",
+        "flame",
+        "shield",
+        "cycle",
+        "star",
+        "none",
+        "dice",
+        "crown",
+        "gem",
+        "coins",
+        "key",
+        "lock",
+        "flag",
+        "target",
+        "trophy",
+        "skull",
+        "ghost",
+        "bug",
+        "leaf",
+        "moon",
+        "sun",
+        "snow",
+        "drop",
+        "mountain",
+        "anchor",
+        "compass",
+        "clock"
+      ]
+    },
+    "color": {
+      "enum": [
+        "blue",
+        "red",
+        "yellow",
+        "green",
+        "violet",
+        "gray"
+      ]
+    },
+    "rules": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "$ref": "#/definitions/rule"
+      }
+    },
+    "tags": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{1,64}$"
+      },
+      "uniqueItems": true
+    },
+    "value": {
+      "type": "integer",
+      "minimum": -99999,
+      "maximum": 99999
     }
   }
 }

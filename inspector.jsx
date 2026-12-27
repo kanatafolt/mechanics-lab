@@ -1,5 +1,7 @@
+import { portable } from "./board";
+import { ExtraSettings, Sequence, defaultSectors } from "./Extras";
 import { Heading } from "./Panels";
-import { ExternalLink } from "lucide-react";
+import { Tags, ExternalLink } from "lucide-react";
 import { TimerSettings } from "./timer";
 import React from "react";
 import {
@@ -122,15 +124,24 @@ function DiceSettings({ e, patch }) {
       <label>抽選モード</label>
       <Options
         title="抽選モード"
-        choices={{ dice: "ダイス", random: "乱数" }}
-        value={dice ? "dice" : "random"}
+        choices={{ dice: "ダイス", random: "数値", wheel: "ルーレット" }}
+        value={e.mode || "random"}
         change={(v) =>
-          v === "dice"
-            ? setDice(e.sides || 6, e.count || 1)
-            : patch({ mode: "random", min: Math.min(e.min ?? 1, e.value) })
+          v === "wheel"
+            ? patch({
+                mode: v,
+                sectors: e.sectors || defaultSectors(),
+                max: e.sectors?.length || 4,
+                value: 1,
+              })
+            : v === "dice"
+              ? setDice(e.sides || 6, e.count || 1)
+              : patch({ mode: "random", min: Math.min(e.min ?? 1, e.value) })
         }
       />
-      {dice ? (
+      {e.mode === "wheel" ? (
+        <Sequence e={e} patch={patch} />
+      ) : dice ? (
         <>
           <div className="flex">
             <div>
@@ -219,7 +230,7 @@ function Parameters({ e, patch, dropParameter }) {
         };
   return (
     <>
-      <Heading>
+      <Heading title="パラメータ" icon={Settings2}>
         <Settings2 />
         パラメータ <small>{list.length}</small>
         <div className="spacer" />
@@ -567,12 +578,20 @@ export function Inspector({
     many = items.length > 1;
   const [title, I] = types[e?.type || "card"];
   const cards = items.filter((a) => a.type === "card");
-  const movable = items.filter((t) => t.type === "card" || t.type === "token");
+  const movable = items.filter(portable);
   const destinations = els.filter(
     (t) =>
-      !items.includes(t) && (t.type === "mat" || (cards.length > 0 && zone(t))),
+      !items.includes(t) &&
+      (t.type === "bag" ||
+        (t.type === "mat" &&
+          movable.some((m) => m.type === "token" || m.type === "card")) ||
+        (cards.length > 0 && zone(t))),
   );
-  const placeTitle = cards.length ? "カードの置き場" : "コマの置き場";
+  const placeTitle = cards.length
+    ? "カードの置き場"
+    : e?.type === "token"
+      ? "コマの置き場"
+      : "置き場";
   const [w, h] = e ? dimensions(e) : [];
   function text(k, group) {
     const value = face(group[0])[k],
@@ -597,7 +616,7 @@ export function Inspector({
   }
   return (
     <>
-      <Heading>
+      <Heading title="プロパティ" icon={SlidersHorizontal}>
         {back ? (
           <Tool icon={ArrowLeft} title="前のプロパティに戻る" onClick={back} />
         ) : (
@@ -697,6 +716,36 @@ export function Inspector({
             )}
             {!many && e.type === "timer" && (
               <TimerSettings {...{ e, clock, patch }} />
+            )}
+            {!many && <ExtraSettings {...{ e, patch, els, action, drill }} />}
+            {!many && e.type === "counter" && (
+              <>
+                <label>表示形式</label>
+                <Options
+                  title="表示形式"
+                  choices={{ bar: "ゲージ", chips: "チップ" }}
+                  value={e.chips ? "chips" : "bar"}
+                  change={(v) => patch({ chips: v === "chips" })}
+                />
+                {e.chips && (
+                  <p>
+                    右クリックで分割。同じ色のチップに重ねると、上限まで移します。
+                  </p>
+                )}
+              </>
+            )}
+            {!many && e.type === "tile" && (
+              <>
+                <label>形状</label>
+                <Options
+                  title="形状"
+                  choices={{ square: "正方形", hex: "六角形" }}
+                  value={e.shape || "square"}
+                  change={(shape) =>
+                    patch({ shape, w: undefined, h: undefined })
+                  }
+                />
+              </>
             )}
             {!many && e.type === "die" && <DiceSettings e={e} patch={patch} />}
             {!many && e.type === "counter" && (
@@ -851,24 +900,29 @@ export function Inspector({
               </>
             )}
             <Palette items={items} edit={edit} />
-            <div className="flex">
-              {["w", "h"].map((k, i) => (
-                <div key={k}>
-                  <label>{i ? "高さ" : "幅"}</label>
-                  <Num
-                    aria-label={i ? "高さ" : "幅"}
-                    min={e.type === "mat" ? 64 : 32}
-                    max={i ? 4200 : 4800}
-                    value={i ? h : w}
-                    onChange={(v) => patch({ [k]: v })}
-                  />
-                </div>
-              ))}
-            </div>
+            {e.type !== "arrow" && (
+              <div className="flex">
+                {["w", "h"].map((k, i) => (
+                  <div key={k}>
+                    <label>{i ? "高さ" : "幅"}</label>
+                    <Num
+                      aria-label={i ? "高さ" : "幅"}
+                      min={e.type === "mat" ? 64 : 32}
+                      max={i ? 4200 : 4800}
+                      value={i ? h : w}
+                      onChange={(v) => patch({ [k]: v })}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
           {!!data.tags?.length && (
             <>
-              <Heading>タグ</Heading>
+              <Heading title="タグ" icon={Tags}>
+                <Tags />
+                タグ
+              </Heading>
               <div className="pad tagList">
                 {data.tags.map((t) => (
                   <button
@@ -887,7 +941,7 @@ export function Inspector({
           )}
           {!many && (
             <>
-              <Heading>
+              <Heading title="ルール" icon={Workflow}>
                 <Workflow />
                 ルール <small>{e.rules.length}</small>
                 <div className="spacer" />

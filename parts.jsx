@@ -1,3 +1,11 @@
+import { Wheel } from "./Extras";
+import {
+  ShoppingBag,
+  Shapes,
+  Waypoints,
+  StickyNote,
+  MoveUpRight,
+} from "lucide-react";
 import { Stopwatch } from "./timer";
 import { actions, labels, arithmetic, numeric } from "./engine";
 import React from "react";
@@ -56,7 +64,12 @@ export const types = {
   button: ["ボタン", MousePointer2],
   token: ["コマ", ChessPawn],
   text: ["テキスト", Type],
-  die: ["ダイス", Dices],
+  die: ["乱数", Dices],
+  bag: ["袋", ShoppingBag],
+  tile: ["タイル", Shapes],
+  state: ["ステートマシン", Waypoints],
+  note: ["付箋", StickyNote],
+  arrow: ["矢印", MoveUpRight],
   mat: ["プレイマット", Grid3X3],
   hand: ["手札", GalleryHorizontalEnd],
   deck: ["デッキ", Layers],
@@ -377,6 +390,67 @@ export function Piece({
       />
     ) : (
       <span data-field={k}>{e[k] ?? (k === "memo" ? e.name : "")}</span>
+    );
+  if (e.type === "arrow") return null;
+  if (e.type === "tile")
+    return (
+      <div className={"tileBody " + e.shape}>
+        {symbol}
+        {label()}
+      </div>
+    );
+  if (e.type === "note")
+    return (
+      <>
+        <b>{label()}</b>
+        <div className="noteBody" data-field="memo">
+          {label("memo")}
+        </div>
+      </>
+    );
+  if (e.type === "bag")
+    return (
+      <>
+        <ShoppingBag className="bagIcon" />
+        <b>{count}</b>
+        {label()}
+      </>
+    );
+  if (e.type === "state")
+    return (
+      <>
+        {label()}
+        <div className={"stateValue " + (e.value ? "on" : "")}>
+          <i />
+          {e.states[e.value].name}
+        </div>
+        <div className="stateDots">
+          {e.states.map((t, i) => (
+            <i key={i} className={i === e.value ? "on" : ""} />
+          ))}
+        </div>
+      </>
+    );
+  if (e.type === "die" && e.mode === "wheel")
+    return (
+      <>
+        {label()}
+        <Wheel e={e} info={rollInfo} />
+      </>
+    );
+  if (e.type === "counter" && e.chips)
+    return (
+      <>
+        {label()}
+        <div className="coin" style={{ "--depth": Math.min(8, e.value) }}>
+          {symbol}
+          <CounterValue e={e} run={run} />
+        </div>
+        <div className="stepper">
+          <Tool title="減らす" icon={ChevronLeft} onClick={() => run(-1)} />
+          <Tool title="増やす" icon={ChevronRight} onClick={() => run(1)} />
+        </div>
+      </>
     );
   if (e.type === "text") {
     const memo = e.textMode === "memo";

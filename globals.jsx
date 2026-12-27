@@ -64,7 +64,7 @@ export function Globals({ data, commit, playing, run, close, notify, paste }) {
   }
   function heading(k, I) {
     return (
-      <Heading>
+      <Heading title={names[k]} icon={I}>
         <I />
         {names[k]} <small>{list(k).length}</small>
         <div className="spacer" />
@@ -105,7 +105,7 @@ export function Globals({ data, commit, playing, run, close, notify, paste }) {
   return (
     <div className="globals">
       {playing && (
-        <Heading>
+        <Heading title="グローバル設定" icon={Globe2}>
           <Globe2 />
           グローバル設定
           <div className="spacer" />

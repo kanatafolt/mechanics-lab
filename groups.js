@@ -1,3 +1,4 @@
+import { turnArrow } from "./geometry.js";
 import { extent, place, fitRect, numberedName } from "./board.js";
 
 export function grouping({ groups = [] }, ids) {
@@ -63,7 +64,9 @@ export function bounds(items) {
 
 export function rotateSelection(els, ids) {
   const selected = new Set(ids);
-  const decks = new Set(els.filter((e) => e.type === "deck").map((e) => e.id));
+  const decks = new Set(
+    els.filter((e) => ["deck", "bag"].includes(e.type)).map((e) => e.id),
+  );
   const items = els.filter((e) => selected.has(e.id) || selected.has(e.zone));
   const visible = items.filter(
     (e) => !decks.has(e.zone) && !selected.has(e.zone),
@@ -79,7 +82,8 @@ export function rotateSelection(els, ids) {
   );
   for (const e of items) {
     const h = extent(e)[1];
-    e.angle = ((e.angle || 0) + 90) % 360;
+    if (e.type === "arrow") turnArrow(e);
+    else e.angle = ((e.angle || 0) + 90) % 360;
     if (selected.has(e.zone) || decks.has(e.zone)) continue;
     if (visible.length > 1) {
       delete e.zone;

@@ -1,5 +1,11 @@
+import { fitArrows } from "./geometry.js";
 export const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 export const sizes = {
+  bag: [166, 162],
+  tile: [140, 140],
+  state: [196, 110],
+  note: [204, 192],
+  arrow: [222, 86],
   card: [204, 254],
   counter: [204, 116],
   token: [92, 108],
@@ -11,12 +17,17 @@ export const sizes = {
   hand: [588, 314],
   deck: [204, 254],
 };
-export const zone = (e) => ["hand", "deck", "mat"].includes(e.type);
+export const zone = (e) => ["hand", "deck", "mat", "bag"].includes(e.type);
 export const face = (e) =>
   e.type === "card" && e.flipped
     ? { ...e, name: "", text: "", icon: "star", color: "violet", ...e.back }
     : e;
+export const portable = (e) =>
+  ["token", "card", "tile"].includes(e.type) || e.chips;
 export function naturalSize(e) {
+  if (e.type === "counter" && e.chips) return [144, 156];
+  if (e.type === "tile" && e.shape === "hex") return [160, 139];
+  if (e.type === "die" && e.mode === "wheel") return [202, 222];
   if (e.type === "text" && e.textMode === "memo") return [430, 160];
   if (e.type !== "die" || e.mode !== "dice" || e.count <= 2)
     return sizes[e.type];
@@ -143,6 +154,10 @@ export function layout(els) {
     const stacks = new Map(),
       pawns = new Map();
     cards.forEach((c, i) => {
+      if (z.type === "bag") {
+        place(c, z.x, z.y);
+        return;
+      }
       if (z.type === "deck") {
         c.owner = z.id;
         place(c, z.x, z.y);
@@ -184,21 +199,22 @@ export function layout(els) {
       });
     }
   }
+  fitArrows(els, extent);
   return els;
 }
 export function attach(els, ids, x, y, explicit, stack = false) {
   const z =
     explicit ||
     els.findLast(
-      (e) => e.type === "deck" && !ids.includes(e.id) && inside(x, y, e),
+      (e) =>
+        ["deck", "bag"].includes(e.type) &&
+        !ids.includes(e.id) &&
+        inside(x, y, e),
     ) ||
     els.findLast((e) => zone(e) && !ids.includes(e.id) && inside(x, y, e));
   const pieces = els.filter(
     (e) =>
-      !e.locked &&
-      ["card", "token"].includes(e.type) &&
-      ids.includes(e.id) &&
-      !ids.includes(e.zone),
+      !e.locked && portable(e) && ids.includes(e.id) && !ids.includes(e.zone),
   );
   const insertion =
     z?.type === "hand" && !explicit ? handInsertion(els, z, ids, x, y) : null;
@@ -206,7 +222,13 @@ export function attach(els, ids, x, y, explicit, stack = false) {
   for (const c of pieces) {
     delete c.zone;
     delete c.slot;
-    if (!z || (c.type === "token" && z.type !== "mat")) continue;
+    if (z?.type === "bag") {
+      c.zone = z.id;
+      c.bag = z.id;
+      continue;
+    }
+    if (!z || (c.type !== "card" && !(c.type === "token" && z.type === "mat")))
+      continue;
     c.zone = z.id;
     if (z.type === "deck") c.owner = z.id;
     if (z.type === "mat") {
@@ -344,6 +366,15 @@ export function duplicateGroup(els, ids, names, uid, groups = []) {
     const original = els.find((c) => c.id === e.id);
     e.id = map.get(e.id);
     e.zone = map.get(e.zone) || e.zone;
+    if (e.bag) e.bag = map.get(e.bag) || e.bag;
+    if (e.type === "arrow")
+      for (const p of [e.start, e.end]) {
+        if (map.has(p.target)) p.target = map.get(p.target);
+        else {
+          delete p.target;
+          delete p.port;
+        }
+      }
     e.owner = map.get(e.owner) || e.owner;
     e.hand = map.get(e.hand) || e.hand;
     for (const r of e.rules)
@@ -447,6 +478,15 @@ export function layerOrder(els) {
             : roots.get(e.id),
       );
   }
+  // Connected lines pass behind their targets, leaving controls and text clickable.
+  for (const e of els.filter((t) => t.type === "arrow")) {
+    for (const p of [e.start, e.end])
+      if (order.has(p.target))
+        order.set(
+          e.id,
+          Math.min(order.get(e.id), Math.max(2, order.get(p.target) - 1)),
+        );
+  }
   return order;
 }
 
@@ -542,4 +582,71 @@ function spreadOutside(els, source, pieces) {
   pieces.forEach((e, i) =>
     place(e, x + (i % cols) * dx, y + Math.floor(i / cols) * dy),
   );
+}
+
+export function bagAction(els, bag, op, random = Math.random) {
+  if (op === "gather") {
+    for (const e of els)
+      if (e.bag === bag.id) {
+        e.zone = bag.id;
+        delete e.slot;
+      }
+    layout(els);
+    return;
+  }
+  const list = members(els, bag);
+  const e = list[Math.floor(random() * list.length)];
+  if (e) takeOut(els, bag, { ids: [e.id] });
+  return e;
+}
+export function snapTile(els, t) {
+  const [w, h] = extent(t);
+  let best = 24;
+  for (const b of els) {
+    if (b === t || b.zone || b.type !== "tile" || t.shape !== b.shape) continue;
+    const [bw, bh] = extent(b);
+    const offsets =
+      t.shape === "hex"
+        ? t.angle % 180
+          ? [
+              [1, 0],
+              [0.5, 0.75],
+              [0.5, -0.75],
+            ]
+          : [
+              [0, 1],
+              [0.75, 0.5],
+              [0.75, -0.5],
+            ]
+        : [
+            [1, 0],
+            [0, 1],
+          ];
+    for (const [i, j] of offsets)
+      for (const sign of [1, -1]) {
+        const x = b.x + (bw - w) / 2 + (sign * i * (bw + w)) / 2,
+          y = b.y + (bh - h) / 2 + (sign * j * (bh + h)) / 2;
+        const dist = Math.hypot(t.x - x, t.y - y);
+        if (dist < best) {
+          place(t, x, y);
+          best = dist;
+        }
+      }
+  }
+}
+export function mergeChips(els, source, x, y) {
+  if (!source.chips || source.zone || !source.value) return;
+  const to = els.findLast(
+    (t) =>
+      t !== source &&
+      t.chips &&
+      !t.zone &&
+      t.color === source.color &&
+      inside(x, y, t),
+  );
+  if (!to) return;
+  const n = Math.min(source.value, to.max - to.value);
+  to.value += n;
+  source.value -= n;
+  return n;
 }

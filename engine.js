@@ -1,15 +1,42 @@
+import { arrowOrder } from "./geometry.js";
 import { validateOutline } from "./outline.js";
 import Ajv from "ajv";
 import schema from "./mechanics.schema.json" with { type: "json" };
 const validate = new Ajv().compile(schema);
-import { clamp, deckAction, extent, place, members, layout } from "./board.js";
+import {
+  clamp,
+  bagAction,
+  portable,
+  deckAction,
+  extent,
+  place,
+  members,
+  layout,
+} from "./board.js";
 export { clamp };
-export const numeric = (e) => ["counter", "die", "global"].includes(e.type);
+export const version = schema.properties.version.const;
+export const numeric = (e) =>
+  ["counter", "die", "global", "state"].includes(e.type);
 export const sidesList = schema.definitions.element.properties.sides.enum;
 export const minimum = (e) =>
-  e.type !== "die" ? 0 : e.mode === "dice" ? e.count : (e.min ?? 1);
+  e.mode === "wheel"
+    ? 1
+    : e.type !== "die"
+      ? 0
+      : e.mode === "dice"
+        ? e.count
+        : (e.min ?? 1);
 export function roll(e, random = Math.random) {
   const pick = (n) => Math.floor(random() * n);
+  if (e.mode === "wheel") {
+    let n = pick(e.sectors.reduce((s, t) => s + t.weight, 0));
+    const index = e.sectors.findIndex((t) => (n -= t.weight) < 0);
+    return {
+      value: index + 1,
+      faces: [index + 1],
+      detail: e.sectors[index].name,
+    };
+  }
   if (e.mode !== "dice") {
     const value = minimum(e) + pick(e.max - minimum(e) + 1);
     return { value, faces: [value], detail: String(value) };
@@ -40,6 +67,9 @@ export function roll(e, random = Math.random) {
 }
 export const actions = {
   ruleset: ["call"],
+  state: ["advance", "="],
+  bag: ["pick", "gather"],
+  tile: ["tap", "untap"],
   counter: ["+", "-", "=", "max"],
   parameter: ["+", "-", "="],
   timer: ["start", "stop", "reset", "toggle", "lap"],
@@ -55,6 +85,9 @@ export const labels = {
   "-": "減算",
   "=": "代入",
   call: "実行",
+  advance: "次の状態へ",
+  pick: "無作為に取り出す",
+  gather: "袋に戻す",
   start: "開始・再開",
   lap: "ラップ",
   stop: "一時停止",
@@ -102,7 +135,7 @@ export function freezeReferences(elements, id, parameter) {
     }
 }
 function migrate(data, warn) {
-  data.version = 9;
+  data.version = version;
   if (!Array.isArray(data.elements)) return;
   let literals = 0,
     removed = 0;
@@ -143,7 +176,12 @@ function migrate(data, warn) {
 export function parse(text, warn = () => {}) {
   const data = JSON.parse(text);
   if ([1, 2, 3].includes(data?.version)) migrate(data, warn);
-  if ([4, 5, 6, 7, 8].includes(data?.version)) data.version = 9;
+  if (
+    Number.isInteger(data?.version) &&
+    data.version >= 4 &&
+    data.version < version
+  )
+    data.version = version;
   if (!validate(data)) {
     const err = validate.errors[0];
     throw Error(
@@ -156,6 +194,7 @@ export function parse(text, warn = () => {}) {
   }
   const ids = new Set();
   validateOutline(data);
+  arrowOrder(data.elements);
   const available = new Set(data.elements.map((e) => e.id));
   for (const g of data.groups || []) {
     if (ids.has(g.id)) throw Error("グループIDが重複しています");
@@ -183,6 +222,13 @@ export function parse(text, warn = () => {}) {
       )
         throw Error(e.id + " のパラメータ ID または表示位置が無効です");
     }
+    if (
+      e.type === "state" &&
+      (e.max !== e.states.length - 1 || e.states.some((t) => t.next > e.max))
+    )
+      throw Error("状態の遷移先が不正です");
+    if (e.mode === "wheel" && e.sectors.length !== e.max)
+      throw Error("ルーレットの項目数が不正です");
     if (numeric(e)) {
       if (
         e.type === "die" &&
@@ -214,11 +260,15 @@ export function parse(text, warn = () => {}) {
   const byId = new Map(data.elements.map((e) => [e.id, e.type]));
   for (const e of data.elements) {
     if (
+      (e.bag && (!portable(e) || byId.get(e.bag) !== "bag")) ||
       (e.zone &&
-        (!["card", "token"].includes(e.type) ||
-          !(e.type === "token" ? ["mat"] : ["deck", "mat", "hand"]).includes(
-            byId.get(e.zone),
-          ))) ||
+        !(byId.get(e.zone) === "bag"
+          ? portable(e)
+          : e.type === "card"
+            ? ["mat", "hand", "deck"].includes(byId.get(e.zone))
+            : e.type === "token" && byId.get(e.zone) === "mat")) ||
+      (e.type === "arrow" &&
+        [e.start, e.end].some((p) => p.target && !byId.has(p.target))) ||
       (e.owner && (e.type !== "card" || byId.get(e.owner) !== "deck")) ||
       (e.hand && (e.type !== "deck" || byId.get(e.hand) !== "hand"))
     )
@@ -267,6 +317,16 @@ export function play(data, id, delta) {
     if (t.type === "timer") {
       events.push({ type: "timer", id: t.id, op });
       log.push(t.name + " " + labels[op]);
+    } else if (op === "advance") {
+      t.value = t.states[t.value].next;
+      log.push(t.name + " → " + t.states[t.value].name);
+    } else if (t.type === "bag") {
+      const drawn = bagAction(els, t, op);
+      if (drawn)
+        events.push({ act: "draw", id: t.id, x: t.x, y: t.y, card: drawn.id });
+      log.push(
+        t.name + " " + (op === "pick" ? (drawn?.name ?? "空です") : labels[op]),
+      );
     } else if (op === "roll") {
       const rolled = roll(t);
       t.value = rolled.value;
@@ -309,6 +369,8 @@ export function play(data, id, delta) {
   }
   function execute(e) {
     const read = (ref) => valueOf(all, e, ref);
+    if (e.type === "state") apply(e, { target: e.id, op: "advance" });
+    if (e.type === "bag") apply(e, { target: e.id, op: "pick" });
     if (e.type === "die") apply(e, { target: id, op: "roll" });
     for (const rule of e.rules) {
       const failed = rule.conditions.find(
@@ -335,4 +397,36 @@ export function play(data, id, delta) {
     events,
     rolled: events.find((a) => a.type === "roll" && a.id === id)?.rolled,
   };
+}
+
+// Omit derived geometry, inactive settings and implicit outliner order in exported projects.
+export function serialize(doc) {
+  const result = {
+    ...doc,
+    elements: doc.elements.map((source) => {
+      const e = { ...source };
+      if (!numeric(e)) {
+        delete e.value;
+        delete e.max;
+      }
+      if (e.type !== "card") delete e.text;
+      if (e.type === "arrow") {
+        delete e.w;
+        delete e.h;
+      }
+      if (e.mode !== "wheel") delete e.sectors;
+      if (e.mode !== "dice") {
+        delete e.sides;
+        delete e.count;
+      }
+      if (e.mode !== "random" && e.mode) delete e.min;
+      return e;
+    }),
+  };
+  if (
+    result.outline?.length === result.elements.length &&
+    result.outline.every((n, i) => !n.parent && n.id === result.elements[i].id)
+  )
+    delete result.outline;
+  return JSON.stringify(result, null, 2);
 }

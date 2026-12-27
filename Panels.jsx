@@ -5,7 +5,10 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
-  ListTree,
+  Folders,
+  MoreHorizontal,
+  ChevronsDownUp,
+  ChevronsUpDown,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
@@ -17,11 +20,24 @@ import { Tool, types } from "./parts";
 import { face, numberedName, clamp } from "./board";
 import { outline, descendants, moveNodes } from "./outline";
 
-export function Heading({ children, minor = false }) {
+const Sections = React.createContext(null);
+export function Heading({ children, minor = false, icon, title }) {
+  const register = React.useContext(Sections),
+    header = useRef(null);
+  React.useLayoutEffect(() => {
+    if (register && icon)
+      return register(title, icon, () => {
+        set(false);
+        requestAnimationFrame(() =>
+          header.current?.scrollIntoView({ block: "nearest" }),
+        );
+      });
+  }, [register, title, icon]);
   const [closed, set] = useState(false);
   const Arrow = closed ? ChevronRight : ChevronDown;
   return (
     <h3
+      ref={header}
       className={
         "foldHeading" + (closed ? " folded" : "") + (minor ? " minor" : "")
       }
@@ -52,6 +68,12 @@ export function Side({ side, open, children }) {
   });
   const [closed, fold] = useState(false);
   const drag = useRef(null);
+  const [sections, list] = useState([]);
+  const register = React.useCallback((title, icon, reveal) => {
+    const item = { title, icon, reveal };
+    list((old) => [...old, item]);
+    return () => list((old) => old.filter((i) => i !== item));
+  }, []);
   const min = left ? 180 : 280;
   const icon = left
     ? closed
@@ -82,8 +104,23 @@ export function Side({ side, open, children }) {
       style={{ "--panelWidth": size ? size + "px" : undefined }}
     >
       <div className="sideScroll" hidden={closed}>
-        {children}
+        <Sections.Provider value={register}>{children}</Sections.Provider>
       </div>
+      {closed && (
+        <nav className="rail" aria-label={left ? "左カラム" : "右カラム"}>
+          {sections.map(({ icon, title, reveal }) => (
+            <Tool
+              key={title}
+              icon={icon}
+              title={title}
+              onClick={() => {
+                fold(false);
+                reveal();
+              }}
+            />
+          ))}
+        </nav>
+      )}
       <Tool
         className="foldSide"
         title={(left ? "左" : "右") + "カラムを" + (closed ? "開く" : "閉じる")}
@@ -130,6 +167,7 @@ export function Side({ side, open, children }) {
 }
 
 export function Outliner({
+  drag,
   doc,
   ids,
   select,
@@ -144,6 +182,31 @@ export function Outliner({
     [editing, rename] = useState(null),
     [over, mark] = useState(null);
   const moving = useRef([]);
+  const [menu, popup] = useState(null);
+  React.useEffect(() => {
+    if (!menu) return;
+    function close(ev) {
+      if (
+        ev.key === "Escape" ||
+        (ev.type === "pointerdown" && !ev.target.closest(".treePopup"))
+      )
+        popup(null);
+    }
+    document.addEventListener("pointerdown", close, true);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("pointerdown", close, true);
+      document.removeEventListener("keydown", close);
+    };
+  }, [menu]);
+  function show(ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    popup({
+      left: Math.min(innerWidth - 195, ev.clientX),
+      top: Math.min(innerHeight - 160, ev.clientY),
+    });
+  }
   const folders = nodes.filter((n) => n.name !== undefined);
   function save(next) {
     change({ ...doc, outline: next });
@@ -202,8 +265,14 @@ export function Outliner({
           <React.Fragment key={n.id}>
             <div
               {...target}
+              data-folder={folder ? n.id : n.parent || ""}
               className={
-                "treeRow " + target.className + (active ? " active" : "")
+                "treeRow " +
+                target.className +
+                (folder && drag?.tree && drag.folder === n.id
+                  ? " dropTarget"
+                  : "") +
+                (active ? " active" : "")
               }
               style={{ paddingLeft: depth * 14 }}
               draggable={editing !== n.id}
@@ -300,8 +369,8 @@ export function Outliner({
   }
   return (
     <>
-      <Heading>
-        <ListTree />
+      <Heading title="アウトライナー" icon={Folders}>
+        <Folders />
         アウトライナー
         <span className="spacer" />
         <Tool
@@ -310,8 +379,48 @@ export function Outliner({
           disabled={folders.length >= 150}
           onClick={() => add()}
         />
+        <Tool
+          title="アウトライナーの操作"
+          icon={MoreHorizontal}
+          onClick={show}
+        />
       </Heading>
-      <div className="layers">
+      <div
+        className={"layers" + (drag?.tree ? " receiving" : "")}
+        onContextMenu={show}
+      >
+        {menu && (
+          <div className="popup treePopup" style={menu}>
+            <button
+              disabled={folders.length >= 150}
+              onClick={() => {
+                popup(null);
+                add();
+              }}
+            >
+              <FolderPlus />
+              フォルダを作成
+            </button>
+            <button
+              onClick={() => {
+                popup(null);
+                fold(Object.fromEntries(folders.map((f) => [f.id, true])));
+              }}
+            >
+              <ChevronsDownUp />
+              全て折りたたむ
+            </button>
+            <button
+              onClick={() => {
+                popup(null);
+                fold({});
+              }}
+            >
+              <ChevronsUpDown />
+              全て展開
+            </button>
+          </div>
+        )}
         {branch()}
         {!!folders.length && (
           <div {...drop(undefined, null, "root")}>
