@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  takeOut,
   duplicateGroup,
   attach,
   align,
@@ -93,7 +94,7 @@ test("align rotated cards and constrain full bounds", () => {
   assert.equal(a.y, 3216);
 });
 test("read v1 and reject dangling deck references", () => {
-  assert.equal(parse(JSON.stringify({ ...sample, version: 1 })).version, 8);
+  assert.equal(parse(JSON.stringify({ ...sample, version: 1 })).version, 9);
   assert.throws(() =>
     parse(
       JSON.stringify({
@@ -320,4 +321,55 @@ test("only mats accept pawns, and mat-wide card effects skip pawns", () => {
   assert.equal(pawn.zone, undefined);
   pawn.zone = "hand";
   assert.throws(load);
+});
+test("deck releases top first to a linked hand or deals twelve in four columns", () => {
+  for (const here of [false, true]) {
+    const deck = { ...piece("d", "deck"), hand: "h" },
+      hand = piece("h", "hand", -850);
+    const cards = Array.from({ length: 12 }, (_, i) => ({
+      ...piece("c" + i, "card"),
+      zone: "d",
+      flipped: true,
+      angle: 90,
+    }));
+    const els = layout([deck, hand, ...cards]);
+    const order = cards.slice().reverse();
+    assert.deepEqual(
+      takeOut(els, deck, { here }).map((t) => t.id),
+      order.map((t) => t.id),
+    );
+    for (const [i, c] of order.entries()) {
+      assert.equal(c.owner, "d");
+      assert.equal(c.zone, here ? undefined : "h");
+      assert.equal(c.flipped, false);
+      assert.equal(c.angle, 0);
+      if (here) {
+        assert.equal(c.x, order[i % 4].x);
+        assert.equal(c.y, order[i - (i % 4)].y);
+        if (i % 4) assert.ok(c.x > order[i - 1].x);
+        if (i >= 4) assert.ok(c.y > order[i - 4].y);
+      }
+    }
+    deckAction(els, deck, "collect");
+    assert.ok(cards.every((c) => c.zone === "d"));
+  }
+});
+test("individual and bulk removal clear slots and release outside a rotated mat by the board edge", () => {
+  const mat = { ...piece("m", "mat", 4546), angle: 90 };
+  const c = { ...piece("c", "card"), zone: "m", slot: 0, flipped: true };
+  const t = { ...piece("t", "token"), zone: "m", slot: 1 };
+  const els = layout([mat, c, t]);
+  takeOut(els, mat, { ids: ["c"] });
+  assert.equal(t.zone, "m");
+  assert.equal(c.flipped, true);
+  takeOut(els, mat);
+  for (const e of [c, t]) {
+    assert.equal(e.zone, undefined);
+    assert.equal(e.slot, undefined);
+    assert.ok(
+      e.x + extent(e)[0] <= mat.x ||
+        e.y >= mat.y + extent(mat)[1] ||
+        e.y + extent(e)[1] <= mat.y,
+    );
+  }
 });

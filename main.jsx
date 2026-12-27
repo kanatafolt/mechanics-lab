@@ -1,3 +1,6 @@
+import { Heading, Side, Outliner } from "./Panels";
+import { syncOutline } from "./outline";
+import { takeOut } from "./board";
 import { FloatingWindow } from "./FloatingWindow";
 import {
   bounds,
@@ -29,7 +32,6 @@ import {
   Trash2,
   X,
   SlidersHorizontal,
-  Layers,
   Box,
   Workflow,
   Upload,
@@ -43,10 +45,27 @@ import sample from "./sample.json";
 import { freezeReferences, roll, parse, play, clamp } from "./engine";
 import { types, icons, colors, Tool, Num, Piece, Rules } from "./parts";
 import "./style.css";
+const categories = [
+  {
+    name: "基本",
+    keys: [
+      "card",
+      "counter",
+      "button",
+      "token",
+      "text",
+      "die",
+      "mat",
+      "hand",
+      "deck",
+      "timer",
+    ],
+  },
+];
 const uid = () => crypto.randomUUID();
 const blank = () => ({
   name: "無題の試作",
-  version: 8,
+  version: 9,
   id: uid(),
   elements: [],
 });
@@ -259,7 +278,7 @@ function readView(id) {
     )
       return v;
   } catch {}
-  return { pan: [0, 0], zoom: 1 };
+  return { pan: [0, 0], zoom: 1, initial: true };
 }
 function App() {
   const [editorGlobals, openEditorGlobals] = useState(false),
@@ -305,6 +324,7 @@ function App() {
     parent(ids[0]);
     setIds(next);
   }
+  const [initialView] = useState(() => readView(doc.id).initial);
   const board = useRef(),
     gesture = useRef(),
     past = useRef([]),
@@ -611,6 +631,12 @@ function App() {
       select([]);
     }
     function movePieces(to) {
+      if (!to)
+        return release(
+          items.filter((e) => e.zone).map((e) => e.zone),
+          true,
+          ids,
+        );
       const z = get(to);
       const targets = items.filter(
         (e) =>
@@ -705,6 +731,7 @@ function App() {
   }
   function change(next) {
     pruneGroups(next);
+    syncOutline(next, doc);
     past.current = [...past.current.slice(-79), doc];
     future.current = [];
     write(next);
@@ -755,7 +782,7 @@ function App() {
     ]);
     show("right");
   }
-  function all(es = els) {
+  function all(es = els, baseFit = fit) {
     if (!es.length) return resetView();
     const bounds = ["x", "y"].map((k, i) => [
       Math.min(...es.map((e) => e[k])),
@@ -770,7 +797,7 @@ function App() {
           (r.height - 130) / (bounds[1][1] - bounds[1][0]),
         ),
       );
-    scale(s / fit);
+    scale(s / baseFit);
     move(bounds.map(([a, b], i) => ((i ? 570 : 810) - (a + b) / 2) * s));
   }
   function zoomAt(value, x = 0, y = 0) {
@@ -1137,14 +1164,18 @@ function App() {
   }, [dark]);
   useEffect(() => {
     const el = board.current;
-    const ro = new ResizeObserver(([{ contentRect: r }]) =>
-      setFit(
-        Math.max(
-          0.15,
-          Math.min(1.22, (r.width - 52) / 656, (r.height - 126) / 506),
-        ),
-      ),
-    );
+    let initial = initialView;
+    const ro = new ResizeObserver(([{ contentRect: r }]) => {
+      const baseFit = Math.max(
+        0.15,
+        Math.min(1.22, (r.width - 52) / 656, (r.height - 126) / 506),
+      );
+      setFit(baseFit);
+      if (initial && r.width) {
+        initial = false;
+        all(doc.elements, baseFit);
+      }
+    });
     ro.observe(el);
     const wheel = (ev) => {
       ev.preventDefault();
@@ -1564,6 +1595,7 @@ function App() {
     inspect(null);
     d = structuredClone(d);
     layout(d.elements);
+    d.outline ??= d.elements.map(({ id }) => ({ id }));
     change(d);
     results({});
     select([]);
@@ -1812,6 +1844,31 @@ function App() {
       </div>
     );
   }
+  function release(sources, here = false, keys) {
+    const next = structuredClone(data);
+    const before = [];
+    for (const id of new Set(sources)) {
+      const source = next.elements.find((e) => e.id === id);
+      if (source)
+        before.push(...takeOut(next.elements, source, { here, ids: keys }));
+    }
+    if (!before.length) return notify("取り出せる要素がありません");
+    firstMove();
+    cue("draw");
+    motion.current = { before, id: before[0].id };
+    const label =
+      (keys
+        ? "置き場から取り出す"
+        : here
+          ? "すべてその場に出す"
+          : "すべて取り出す") +
+      " ・ " +
+      before.length +
+      " 件";
+    if (session) entry(get(sources[0]).name, [label]);
+    notify(label);
+    commit(next);
+  }
   function sortZone(e) {
     firstMove();
     cue("card");
@@ -1858,12 +1915,16 @@ function App() {
             {e.type === "deck" && (
               <>
                 {cmd("ドロー", () => action("draw", [e.id]))}
+                {cmd("すべて取り出す", () => release([e.id]))}
+                {cmd("すべてその場に出す", () => release([e.id], true))}
                 {cmd("すべて回収", () => action("collect", [e.id]))}
                 {cmd("整頓", () => sortZone(e))}
                 {cmd("シャッフル", () => action("shuffle", [e.id]))}
                 <hr />
               </>
             )}
+            {["hand", "mat"].includes(e.type) &&
+              cmd("すべて取り出す", () => release([e.id]))}
             {e.type === "hand" && (
               <>
                 {cmd("整頓", () => sortZone(e))}
@@ -1904,27 +1965,8 @@ function App() {
               <>
                 {items.some((a) => a.type === "card") &&
                   cmd("裏返す", () => action("flip"))}
-                {els
-                  .filter(
-                    (t) =>
-                      (t.type === "mat" ||
-                        (zone(t) && items.some((a) => a.type === "card"))) &&
-                      !ids.includes(t.id),
-                  )
-                  .map((t) => (
-                    <button
-                      key={t.id}
-                      onClick={() => {
-                        movePieces(t.id);
-                        pop(null);
-                      }}
-                    >
-                      {t.name} に移す
-                    </button>
-                  ))}
-                {cmd("置き場から取り出す", () => {
-                  movePieces();
-                })}
+                {items.some((t) => t.zone) &&
+                  cmd("置き場から取り出す", () => movePieces())}
               </>
             )}
             <hr />
@@ -2119,338 +2161,349 @@ function App() {
       </header>
       <main className={session ? "playing" : ""}>
         {!session && (
-          <aside className={"left " + (panel === "left" ? "opened" : "")}>
-            <h3>
+          <Side side="left" open={panel === "left"}>
+            <Heading>
               <Box />
               要素を追加
-            </h3>
-            <div className="palette">
-              {Object.entries(types).map(([type, [name, I]]) => (
-                <button
-                  key={type}
-                  onPointerDown={(ev) => {
-                    if (ev.button !== 0) return;
-                    ev.currentTarget.setPointerCapture(ev.pointerId);
-                    gesture.current = { type, x: ev.clientX, y: ev.clientY };
-                  }}
-                  onPointerMove={(ev) => {
-                    const g = gesture.current;
-                    if (g?.type !== type) return;
-                    if (Math.hypot(ev.clientX - g.x, ev.clientY - g.y) > 4)
-                      g.moved = true;
-                    if (g.moved)
-                      preview({
-                        ghost: fresh(type, point(ev.clientX, ev.clientY)),
-                      });
-                  }}
-                  onPointerUp={(ev) => {
-                    const g = gesture.current;
-                    if (g?.type !== type) return;
-                    gesture.current = null;
-                    preview(null);
-                    const r = board.current.getBoundingClientRect();
-                    if (!g.moved) add(type);
-                    else if (
-                      ev.clientX >= r.left &&
-                      ev.clientX <= r.right &&
-                      ev.clientY >= r.top &&
-                      ev.clientY <= r.bottom
-                    )
-                      add(type, point(ev.clientX, ev.clientY));
-                  }}
-                  onPointerCancel={() => {
-                    gesture.current = null;
-                    preview(null);
-                  }}
-                  onClick={(ev) => {
-                    if (!ev.detail) add(type);
-                  }}
-                >
-                  <I />
-                  {name}
-                </button>
+            </Heading>
+            <div>
+              {categories.map((category) => (
+                <React.Fragment key={category.name}>
+                  <Heading minor>{category.name}</Heading>
+                  <div className="palette">
+                    {category.keys.map((type) => {
+                      const [name, I] = types[type];
+                      return (
+                        <button
+                          key={type}
+                          onPointerDown={(ev) => {
+                            if (ev.button !== 0) return;
+                            ev.currentTarget.setPointerCapture(ev.pointerId);
+                            gesture.current = {
+                              type,
+                              x: ev.clientX,
+                              y: ev.clientY,
+                            };
+                          }}
+                          onPointerMove={(ev) => {
+                            const g = gesture.current;
+                            if (g?.type !== type) return;
+                            if (
+                              Math.hypot(ev.clientX - g.x, ev.clientY - g.y) > 4
+                            )
+                              g.moved = true;
+                            if (g.moved)
+                              preview({
+                                ghost: fresh(
+                                  type,
+                                  point(ev.clientX, ev.clientY),
+                                ),
+                              });
+                          }}
+                          onPointerUp={(ev) => {
+                            const g = gesture.current;
+                            if (g?.type !== type) return;
+                            gesture.current = null;
+                            preview(null);
+                            const r = board.current.getBoundingClientRect();
+                            if (!g.moved) add(type);
+                            else if (
+                              ev.clientX >= r.left &&
+                              ev.clientX <= r.right &&
+                              ev.clientY >= r.top &&
+                              ev.clientY <= r.bottom
+                            )
+                              add(type, point(ev.clientX, ev.clientY));
+                          }}
+                          onPointerCancel={() => {
+                            gesture.current = null;
+                            preview(null);
+                          }}
+                          onClick={(ev) => {
+                            if (!ev.detail) add(type);
+                          }}
+                        >
+                          <I />
+                          {name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </React.Fragment>
               ))}
             </div>
-            <h3>
-              <Layers />
-              レイヤー
-              <span className="spacer" />
-              <small>{els.length}</small>
-            </h3>
-            <div className="layers">
-              {els.map((e) => {
-                const I = types[e.type][1];
-                return (
-                  <button
-                    key={e.id}
-                    className={
-                      face(e).color + (ids.includes(e.id) ? " active" : "")
-                    }
-                    onClick={(ev) => {
-                      select(
-                        ev.shiftKey || ev.ctrlKey || ev.metaKey
-                          ? ids.includes(e.id)
-                            ? ids.filter((i) => i !== e.id)
-                            : [...ids, e.id]
-                          : pick(e.id),
-                      );
-                      show("right");
-                    }}
-                    onContextMenu={(ev) => context(ev, e)}
-                    onDoubleClick={() => focus(e)}
-                  >
-                    <I />
-                    <span>
-                      {hidden(e) ? "↳ " : ""}
-                      {e.name || types[e.type][0]}
-                    </span>
-                    <i />
-                  </button>
-                );
-              })}
-            </div>
-          </aside>
-        )}
-        <div
-          className={"canvas " + (grip ? "grip" : "")}
-          ref={board}
-          onPointerDown={(ev) => start(ev, null)}
-          onPointerMove={(ev) => {
-            trackHand(ev);
-            travel(ev, false);
-          }}
-          onPointerLeave={() => {
-            raise(null);
-            inspect(null);
-          }}
-          onPointerUp={(ev) => travel(ev, true)}
-          onPointerCancel={() => {
-            gesture.current = null;
-            preview(null);
-          }}
-        >
-          {!session && (
-            <Tool
-              className="mobileL"
-              title="要素"
-              icon={PanelLeft}
-              onClick={() => show(panel === "left" ? "" : "left")}
+            <Outliner
+              key={doc.id}
+              {...{ doc, ids, pick, focus, context, hidden, change }}
+              select={(keys) => {
+                select(keys);
+                if (innerWidth <= 950) show("");
+              }}
             />
-          )}
-          <Tool
-            className="mobileR"
-            title="詳細"
-            icon={PanelRight}
-            onClick={() => show(panel === "right" ? "" : "right")}
-          />
+          </Side>
+        )}
+        <div className="workArea">
           <div
-            className="origin"
-            style={{
-              transform:
-                "translate(" + pan[0] + "px," + pan[1] + "px) scale(" + z + ")",
+            className={"canvas " + (grip ? "grip" : "")}
+            ref={board}
+            onPointerDown={(ev) => start(ev, null)}
+            onPointerMove={(ev) => {
+              trackHand(ev);
+              travel(ev, false);
+            }}
+            onPointerLeave={() => {
+              raise(null);
+              inspect(null);
+            }}
+            onPointerUp={(ev) => travel(ev, true)}
+            onPointerCancel={() => {
+              gesture.current = null;
+              preview(null);
             }}
           >
-            <div
-              className="paper"
-              style={
-                snap
-                  ? {
-                      backgroundSize: grid + "px " + grid + "px",
-                      backgroundPosition: "-12px -12px",
-                    }
-                  : { backgroundSize: 20 / z + "px " + 20 / z + "px" }
-              }
-            />
-            {shown.map((e) => renderPiece(e))}
-            {data.groups?.map((g) => {
-              if (!g.members.every((key) => ids.includes(key))) return null;
-              const visible = shown.filter(
-                (e) => g.members.includes(e.id) && !hidden(e),
-              );
-              if (!visible.length) return null;
-              const { x, y, width, height } = bounds(visible);
-              return (
-                <div
-                  key={g.id}
-                  className="groupBox"
-                  style={{
-                    left: x - 818,
-                    top: y - 578,
-                    width: width + 16,
-                    height: height + 16,
-                  }}
-                >
-                  <span>{g.name || "グループ"}</span>
-                </div>
-              );
-            })}
-            {drag?.ghost && renderPiece(drag.ghost, true)}
-            {drag?.rect && (
-              <div
-                className="marquee"
-                style={{
-                  left: drag.rect.x - 810,
-                  top: drag.rect.y - 570,
-                  width: drag.rect.w,
-                  height: drag.rect.h,
-                }}
+            {!session && (
+              <Tool
+                className="mobileL"
+                title="要素"
+                icon={PanelLeft}
+                onClick={() => show(panel === "left" ? "" : "left")}
               />
             )}
-          </div>
-          {!els.length && !drag && (
-            <p className="empty">「要素を追加」から配置してみましょう</p>
-          )}
-          {items.length > 1 && (
-            <div className="toolbar">
-              <Placement
-                items={items}
-                action={action}
-                patch={patch}
-                align={alignTools()}
-              >
-                {items.some((e) => e.type === "card") && (
-                  <Tool
-                    icon={FlipHorizontal2}
-                    title="裏返す"
-                    onClick={() => action("flip")}
-                  />
-                )}
-                {!session && (
-                  <>
-                    {groupButton}
-                    <Tool
-                      title="プロパティをポップアップ"
-                      icon={ExternalLink}
-                      onClick={() => pin(selection)}
-                    />
-                    <Tool title="複製" icon={Copy} onClick={duplicate} />
-                    <Tool title="削除" icon={Trash2} onClick={remove} />
-                  </>
-                )}
-              </Placement>
-            </div>
-          )}
-          {quick()}
-          <div className="zoom flex">
             <Tool
-              title="範囲選択"
-              icon={MousePointer2}
-              className={!grip ? "active" : ""}
-              onClick={() => hold(false)}
+              className="mobileR"
+              title="詳細"
+              icon={PanelRight}
+              onClick={() => show(panel === "right" ? "" : "right")}
             />
-            <Tool
-              title="視点移動"
-              icon={Hand}
-              className={grip ? "active" : ""}
-              onClick={() => hold(true)}
-            />
-            <i />
-            <Tool
-              title="縮小"
-              icon={Minus}
-              onClick={() => zoomAt(zoom / 1.15)}
-            />
-            <button onClick={resetView}>{Math.round(zoom * 100)}%</button>
-            <Tool
-              title="拡大"
-              icon={Plus}
-              onClick={() => zoomAt(zoom * 1.15)}
-            />
-            <i />
-            <Tool title="全体を表示" icon={Scan} onClick={() => all()} />
-          </div>
-          {(message ||
-            saveError ||
-            drag?.shuffle ||
-            (session && logs.length > 0)) && (
-            <div className="notice">
-              {saveError
-                ? "一時保存できません。JSON を書き出してください"
-                : drag?.shuffle
-                  ? "離してシャッフル"
-                  : message || logs[0]?.name + "　" + logs[0]?.lines.join("　")}
-            </div>
-          )}
-        </div>
-        <aside
-          className={"right " + (panel === "right" ? "opened" : "")}
-          key={session ? (globals ? "globals" : "play") : id}
-        >
-          {session && globals ? (
-            <Globals
-              {...{ data, run, notify }}
-              commit={(next) => {
-                firstMove();
-                commit(next);
+            <div
+              className="origin"
+              style={{
+                transform:
+                  "translate(" +
+                  pan[0] +
+                  "px," +
+                  pan[1] +
+                  "px) scale(" +
+                  z +
+                  ")",
               }}
-              paste={(id) => action("paste", [id])}
-              playing={!!session}
-              close={() => expand(false)}
-            />
-          ) : session ? (
-            <>
-              <h3>
-                <Play />
-                プレイログ
-              </h3>
-              <div className="pad">
-                {!logs.length && (
-                  <p>
-                    右クリックで操作一覧を表示。ダブルクリックでカードを裏返し、デッキを回収できます。
-                  </p>
-                )}
-                {logs.map((l, i) => (
-                  <article key={i}>
-                    <b>{l.name}</b>
-                    {l.lines.map((s, j) => (
-                      <p key={j}>{s}</p>
-                    ))}
-                  </article>
-                ))}
-              </div>
-            </>
-          ) : (
-            inspector()
-          )}
-        </aside>
-      </main>
-      <div className="windowDock" hidden={!!session}>
-        {editorGlobals && (
-          <FloatingWindow
-            title="グローバル設定"
-            icon={Globe2}
-            close={() => openEditorGlobals(false)}
-          >
-            <Globals
-              data={doc}
-              commit={change}
-              notify={notify}
-              close={() => openEditorGlobals(false)}
-              paste={(id) => action("paste", [id])}
-            />
-          </FloatingWindow>
-        )}
-        {pins.map((keys, i) => {
-          if (!keys.every(get)) return null;
-          const e = get(keys[0]);
-          const title =
-            keys.length > 1
-              ? grouping(data, keys).exact?.name ||
-                keys.length + " 件のプロパティ"
-              : e.name || types[e.type][0];
-          return (
-            <FloatingWindow
-              key={keys.join()}
-              offset={30 * (1 + (i % 6))}
-              title={title}
-              icon={SlidersHorizontal}
-              close={() => setPins((old) => old.filter((a) => a !== keys))}
             >
-              {commands(keys, true).inspector()}
-            </FloatingWindow>
-          );
-        })}
-      </div>
+              <div
+                className="paper"
+                style={
+                  snap
+                    ? {
+                        backgroundSize: grid + "px " + grid + "px",
+                        backgroundPosition: "-12px -12px",
+                      }
+                    : { backgroundSize: 20 / z + "px " + 20 / z + "px" }
+                }
+              />
+              {shown.map((e) => renderPiece(e))}
+              {data.groups?.map((g) => {
+                if (!g.members.every((key) => ids.includes(key))) return null;
+                const visible = shown.filter(
+                  (e) => g.members.includes(e.id) && !hidden(e),
+                );
+                if (!visible.length) return null;
+                const { x, y, width, height } = bounds(visible);
+                return (
+                  <div
+                    key={g.id}
+                    className="groupBox"
+                    style={{
+                      left: x - 818,
+                      top: y - 578,
+                      width: width + 16,
+                      height: height + 16,
+                    }}
+                  >
+                    <span>{g.name || "グループ"}</span>
+                  </div>
+                );
+              })}
+              {drag?.ghost && renderPiece(drag.ghost, true)}
+              {drag?.rect && (
+                <div
+                  className="marquee"
+                  style={{
+                    left: drag.rect.x - 810,
+                    top: drag.rect.y - 570,
+                    width: drag.rect.w,
+                    height: drag.rect.h,
+                  }}
+                />
+              )}
+            </div>
+            {!els.length && !drag && (
+              <p className="empty">「要素を追加」から配置してみましょう</p>
+            )}
+            {items.length > 1 && (
+              <div className="toolbar">
+                <Placement
+                  items={items}
+                  action={action}
+                  patch={patch}
+                  align={alignTools()}
+                >
+                  {items.some((e) => e.type === "card") && (
+                    <Tool
+                      icon={FlipHorizontal2}
+                      title="裏返す"
+                      onClick={() => action("flip")}
+                    />
+                  )}
+                  {!session && (
+                    <>
+                      {groupButton}
+                      <Tool
+                        title="プロパティをポップアップ"
+                        icon={ExternalLink}
+                        onClick={() => pin(selection)}
+                      />
+                      <Tool title="複製" icon={Copy} onClick={duplicate} />
+                      <Tool title="削除" icon={Trash2} onClick={remove} />
+                    </>
+                  )}
+                </Placement>
+              </div>
+            )}
+            {quick()}
+            <div className="zoom flex">
+              <Tool
+                title="範囲選択"
+                icon={MousePointer2}
+                className={!grip ? "active" : ""}
+                onClick={() => hold(false)}
+              />
+              <Tool
+                title="視点移動"
+                icon={Hand}
+                className={grip ? "active" : ""}
+                onClick={() => hold(true)}
+              />
+              <i />
+              <Tool
+                title="縮小"
+                icon={Minus}
+                onClick={() => zoomAt(zoom / 1.15)}
+              />
+              <button onClick={resetView}>{Math.round(zoom * 100)}%</button>
+              <Tool
+                title="拡大"
+                icon={Plus}
+                onClick={() => zoomAt(zoom * 1.15)}
+              />
+              <i />
+              <Tool title="全体を表示" icon={Scan} onClick={() => all()} />
+            </div>
+            {(message ||
+              saveError ||
+              drag?.shuffle ||
+              (session && logs.length > 0)) && (
+              <div className="notice">
+                {saveError
+                  ? "一時保存できません。JSON を書き出してください"
+                  : drag?.shuffle
+                    ? "離してシャッフル"
+                    : message ||
+                      logs[0]?.name + "　" + logs[0]?.lines.join("　")}
+              </div>
+            )}
+          </div>
+          <div
+            className="windowDock"
+            hidden={!!session}
+            onWheel={(ev) => {
+              const dock = ev.currentTarget;
+              if (
+                ev.target.closest(".floatingWindow") ||
+                ev.deltaX ||
+                dock.scrollWidth <= dock.clientWidth
+              )
+                return;
+              dock.scrollLeft -= ev.deltaY;
+            }}
+          >
+            {editorGlobals && (
+              <FloatingWindow
+                title="グローバル設定"
+                icon={Globe2}
+                close={() => openEditorGlobals(false)}
+              >
+                <Globals
+                  data={doc}
+                  commit={change}
+                  notify={notify}
+                  close={() => openEditorGlobals(false)}
+                  paste={(id) => action("paste", [id])}
+                />
+              </FloatingWindow>
+            )}
+            {pins.map((keys, i) => {
+              if (!keys.every(get)) return null;
+              const e = get(keys[0]);
+              const title =
+                keys.length > 1
+                  ? grouping(data, keys).exact?.name ||
+                    keys.length + " 件のプロパティ"
+                  : e.name || types[e.type][0];
+              return (
+                <FloatingWindow
+                  key={keys.join()}
+                  request={keys}
+                  offset={30 * (1 + (i % 6))}
+                  title={title}
+                  icon={SlidersHorizontal}
+                  close={() => setPins((old) => old.filter((a) => a !== keys))}
+                >
+                  {commands(keys, true).inspector()}
+                </FloatingWindow>
+              );
+            })}
+          </div>
+        </div>
+        <Side side="right" open={panel === "right"}>
+          <React.Fragment key={session ? (globals ? "globals" : "play") : id}>
+            {session && globals ? (
+              <Globals
+                {...{ data, run, notify }}
+                commit={(next) => {
+                  firstMove();
+                  commit(next);
+                }}
+                paste={(id) => action("paste", [id])}
+                playing={!!session}
+                close={() => expand(false)}
+              />
+            ) : session ? (
+              <>
+                <Heading>
+                  <Play />
+                  プレイログ
+                </Heading>
+                <div className="pad">
+                  {!logs.length && (
+                    <p>
+                      右クリックで操作一覧を表示。ダブルクリックでカードを裏返し、デッキを回収できます。
+                    </p>
+                  )}
+                  {logs.map((l, i) => (
+                    <article key={i}>
+                      <b>{l.name}</b>
+                      {l.lines.map((s, j) => (
+                        <p key={j}>{s}</p>
+                      ))}
+                    </article>
+                  ))}
+                </div>
+              </>
+            ) : (
+              inspector()
+            )}
+          </React.Fragment>
+        </Side>
+      </main>
       {hover && !drag && !popup && !modal && (
         <HiddenStats e={get(hover.id)} rect={hover.rect} icons={icons} />
       )}
@@ -2550,6 +2603,12 @@ function App() {
                   を押しながらクリックすると、個別に選択を追加・解除できます。
                 </p>
                 <p>
+                  左右のカラムは境界をドラッグして幅を変更できます。見出しをクリックすると項目を折りたためます。アウトライナーでフォルダを作成し、要素やフォルダをドラッグして整理できます。フォルダ名のクリックで配下を全選択できます。
+                </p>
+                <p>
+                  デッキの右クリックから「すべて取り出す」でドロー先へ、「すべてその場に出す」でデッキの外へ順番に並べます。手札・プレイマットからも全件取り出せます。
+                </p>
+                <p>
                   プロパティ右上の矢印で別ウィンドウを開きます。タイトルバーをクリックすると折りたたみ、ドラッグすると移動、最小化すると右下に収納できます。
                 </p>
                 <p>
@@ -2576,7 +2635,7 @@ function App() {
                 <p>
                   編集内容を書き出すか、JSON を貼り付けて読み込めます。{" "}
                   <a href="./mechanics.schema.json" download>
-                    スキーマ v8
+                    スキーマ v9
                   </a>
                 </p>
                 <div className="flex">

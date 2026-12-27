@@ -449,3 +449,97 @@ export function layerOrder(els) {
   }
   return order;
 }
+
+// Stack order is bottom-first, while a deal starts with the top card.
+export function takeOut(els, source, { here = false, ids } = {}) {
+  const pieces = members(els, source).filter((e) => !ids || ids.includes(e.id));
+  if (!pieces.length) return [];
+  const deck = source.type === "deck";
+  const hand =
+    deck && !here && els.find((e) => e.type === "hand" && e.id === source.hand);
+  if (deck) pieces.reverse();
+  if (source.type === "mat") pieces.sort((a, b) => a.slot - b.slot);
+  const before = pieces.map(({ id, x, y }) => ({ id, x, y }));
+  for (const e of pieces) {
+    delete e.slot;
+    delete e.zone;
+    if (deck) {
+      e.flipped = false;
+      e.angle = 0;
+    }
+    if (hand) e.zone = hand.id;
+    els.splice(els.indexOf(e), 1);
+    els.push(e);
+  }
+  if (!hand) spreadOutside(els, source, pieces);
+  layout(els);
+  return before;
+}
+
+function spreadOutside(els, source, pieces) {
+  const [w, h] = extent(source),
+    gap = 16;
+  const cw = Math.max(...pieces.map((e) => extent(e)[0])),
+    ch = Math.max(...pieces.map((e) => extent(e)[1]));
+  const count = pieces.length;
+  const target = Math.ceil(Math.sqrt(count));
+  const obstacles = els.filter(
+    (e) => !e.zone && e !== source && !pieces.includes(e),
+  );
+  const sides = [
+    [source.x + w + gap, -2280, 4860, 3420],
+    [-3240, -2280, source.x - gap, 3420],
+    [-3240, source.y + h + gap, 4860, 3420],
+    [-3240, -2280, 4860, source.y - gap],
+  ];
+  let best;
+  for (const [side, [left, top, right, bottom]] of sides.entries()) {
+    if (right - left < cw || bottom - top < ch) continue;
+    for (let cols = 1; cols <= count; cols++) {
+      const rows = Math.ceil(count / cols);
+      const dx = Math.min(
+        cw + gap,
+        (right - left - cw) / Math.max(1, cols - 1),
+      );
+      const dy = Math.min(
+        ch + gap,
+        (bottom - top - ch) / Math.max(1, rows - 1),
+      );
+      const width = cw + dx * (cols - 1),
+        height = ch + dy * (rows - 1);
+      const x = clamp(
+        source.x + (side === 1 ? -width - gap : 0),
+        left,
+        right - width,
+      );
+      const y = clamp(
+        source.y + (side === 3 ? -height - gap : 0),
+        top,
+        bottom - height,
+      );
+      const overlap = obstacles.some(
+        (z) =>
+          z.x < x + width &&
+          z.y < y + height &&
+          z.x + extent(z)[0] > x &&
+          z.y + extent(z)[1] > y,
+      );
+      const score =
+        (dx < cw || dy < ch ? 1000 : 0) +
+        (overlap ? 10 : 0) +
+        Math.abs(cols - target) * 16 +
+        side;
+      if (!best || score < best.score) best = { x, y, cols, dx, dy, score };
+    }
+  }
+  const { x, y, cols, dx, dy } = best || {
+    x: source.x + w + gap,
+    y: source.y,
+    cols: target,
+    dx: cw + gap,
+    dy: ch + gap,
+  };
+  pieces.forEach((e, i) =>
+    place(e, x + (i % cols) * dx, y + Math.floor(i / cols) * dy),
+  );
+}

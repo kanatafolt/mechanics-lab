@@ -1,3 +1,4 @@
+import { validateOutline } from "./outline.js";
 import Ajv from "ajv";
 import schema from "./mechanics.schema.json" with { type: "json" };
 const validate = new Ajv().compile(schema);
@@ -101,7 +102,7 @@ export function freezeReferences(elements, id, parameter) {
     }
 }
 function migrate(data, warn) {
-  data.version = 8;
+  data.version = 9;
   if (!Array.isArray(data.elements)) return;
   let literals = 0,
     removed = 0;
@@ -142,7 +143,7 @@ function migrate(data, warn) {
 export function parse(text, warn = () => {}) {
   const data = JSON.parse(text);
   if ([1, 2, 3].includes(data?.version)) migrate(data, warn);
-  if ([4, 5, 6, 7].includes(data?.version)) data.version = 8;
+  if ([4, 5, 6, 7, 8].includes(data?.version)) data.version = 9;
   if (!validate(data)) {
     const err = validate.errors[0];
     throw Error(
@@ -154,6 +155,7 @@ export function parse(text, warn = () => {}) {
     );
   }
   const ids = new Set();
+  validateOutline(data);
   const available = new Set(data.elements.map((e) => e.id));
   for (const g of data.groups || []) {
     if (ids.has(g.id)) throw Error("グループIDが重複しています");

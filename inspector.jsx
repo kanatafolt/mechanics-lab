@@ -1,3 +1,4 @@
+import { Heading } from "./Panels";
 import { ExternalLink } from "lucide-react";
 import { TimerSettings } from "./timer";
 import React from "react";
@@ -218,7 +219,7 @@ function Parameters({ e, patch, dropParameter }) {
         };
   return (
     <>
-      <h3>
+      <Heading>
         <Settings2 />
         パラメータ <small>{list.length}</small>
         <div className="spacer" />
@@ -241,7 +242,7 @@ function Parameters({ e, patch, dropParameter }) {
             })
           }
         />
-      </h3>
+      </Heading>
       {list.length > 0 && (
         <div className="params">
           {list.map((p) => {
@@ -596,7 +597,7 @@ export function Inspector({
   }
   return (
     <>
-      <h3>
+      <Heading>
         {back ? (
           <Tool icon={ArrowLeft} title="前のプロパティに戻る" onClick={back} />
         ) : (
@@ -617,7 +618,7 @@ export function Inspector({
             <Tool title="削除" icon={Trash2} onClick={remove} />
           </>
         )}
-      </h3>
+      </Heading>
       {!e ? (
         <p className="pad">
           編集する要素を選択してください。空白をドラッグすると複数選択できます。
@@ -867,7 +868,7 @@ export function Inspector({
           </div>
           {!!data.tags?.length && (
             <>
-              <h3>タグ</h3>
+              <Heading>タグ</Heading>
               <div className="pad tagList">
                 {data.tags.map((t) => (
                   <button
@@ -886,7 +887,7 @@ export function Inspector({
           )}
           {!many && (
             <>
-              <h3>
+              <Heading>
                 <Workflow />
                 ルール <small>{e.rules.length}</small>
                 <div className="spacer" />
@@ -900,7 +901,7 @@ export function Inspector({
                   icon={ClipboardPaste}
                   onClick={() => action("paste")}
                 />
-              </h3>
+              </Heading>
               <div className="pad">
                 <Rules
                   data={data}

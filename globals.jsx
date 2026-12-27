@@ -1,3 +1,4 @@
+import { Heading } from "./Panels";
 import React, { useState } from "react";
 import {
   Copy,
@@ -63,7 +64,7 @@ export function Globals({ data, commit, playing, run, close, notify, paste }) {
   }
   function heading(k, I) {
     return (
-      <h3>
+      <Heading>
         <I />
         {names[k]} <small>{list(k).length}</small>
         <div className="spacer" />
@@ -75,7 +76,7 @@ export function Globals({ data, commit, playing, run, close, notify, paste }) {
             onClick={() => add(k)}
           />
         )}
-      </h3>
+      </Heading>
     );
   }
   function name(k, t) {
@@ -104,35 +105,37 @@ export function Globals({ data, commit, playing, run, close, notify, paste }) {
   return (
     <div className="globals">
       {playing && (
-        <h3>
+        <Heading>
           <Globe2 />
           グローバル設定
           <div className="spacer" />
           <Tool title="折りたたむ" icon={X} onClick={close} />
-        </h3>
+        </Heading>
       )}
-      {heading("globals", Hash)}
-      <div className="pad">
-        {!list("globals").length && (
-          <p>
-            {playing
-              ? "パラメータはありません"
-              : "＋ で盤面に置かずに使える数値を追加します。"}
-          </p>
-        )}
-        {list("globals").map((t) => (
-          <div className="globalLine" key={t.id}>
-            {name("globals", t)}
-            <Num
-              aria-label={t.name + " の値"}
-              min={0}
-              max={t.max}
-              value={t.value}
-              onChange={(value) => update("globals", t.id, { value })}
-            />
-            {del("globals", t)}
-          </div>
-        ))}
+      <div>
+        {heading("globals", Hash)}
+        <div className="pad">
+          {!list("globals").length && (
+            <p>
+              {playing
+                ? "パラメータはありません"
+                : "＋ で盤面に置かずに使える数値を追加します。"}
+            </p>
+          )}
+          {list("globals").map((t) => (
+            <div className="globalLine" key={t.id}>
+              {name("globals", t)}
+              <Num
+                aria-label={t.name + " の値"}
+                min={0}
+                max={t.max}
+                value={t.value}
+                onChange={(value) => update("globals", t.id, { value })}
+              />
+              {del("globals", t)}
+            </div>
+          ))}
+        </div>
       </div>
       {!playing && (
         <>

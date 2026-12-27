@@ -15,6 +15,7 @@ export function FloatingWindow({
   close,
   children,
   offset = 0,
+  request,
 }) {
   const [pos, move] = useState(() =>
     bound(innerWidth - 660 - offset, 78 + offset),
@@ -34,11 +35,24 @@ export function FloatingWindow({
     window.addEventListener("resize", resize);
     return () => window.removeEventListener("resize", resize);
   }, []);
+  const tab = useRef(null);
+  useEffect(() => {
+    if (minimized)
+      tab.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [minimized]);
+  useEffect(() => {
+    if (request) {
+      fold(false);
+      minimize(false);
+      raise();
+    }
+  }, [request]);
   const toggle = () => fold((v) => !v);
   return (
     <>
       {minimized && (
         <button
+          ref={tab}
           className="windowTab"
           title={title + " を復元"}
           onClick={() => {

@@ -50,7 +50,7 @@ test("regrouping leaves intact pairs, prunes singleton remnants and survives JSO
 });
 test("invalid membership is rejected and v7 is upgraded", () => {
   const doc = fixture();
-  assert.equal(parse(JSON.stringify({ ...doc, version: 7 })).version, 8);
+  assert.equal(parse(JSON.stringify({ ...doc, version: 7 })).version, 9);
   regroup(doc, [a, b], uid);
   for (const pair of [[a, c], [d, d], [e, "missing"], [f]]) {
     assert.throws(() =>

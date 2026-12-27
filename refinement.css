@@ -564,6 +564,7 @@
 
 /* Parameter chips and numeric controls */
 .frame .piece .badge,
+.frame .piece.timer .timerControls button:not(.timing),
 .frame .piece.counter .stepper button {
   background: color-mix(in srgb, var(--tone) 12%, white);
   color: color-mix(in srgb, var(--tone) 56%, #070f26);
@@ -571,6 +572,7 @@
   box-shadow: 0 1px 3px #131a3926;
 }
 .dark .frame .piece .badge,
+.dark .frame .piece.timer .timerControls button:not(.timing),
 .dark .frame .piece.counter .stepper button {
   background: color-mix(in srgb, var(--tone) 79%, white);
   color: #11182c;
@@ -1034,8 +1036,7 @@ header.testing {
 }
 
 .frame .timerControls button:disabled {
-  opacity: 1;
-  color: #838995;
+  opacity: 0.62;
 }
 .right textarea[aria-label="メモ本文"] {
   height: auto;
@@ -1070,17 +1071,38 @@ header.testing {
   height: 29px;
   padding: 3px 4px;
 }
+.workArea {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex: 1;
+}
 .windowDock {
-  position: fixed;
-  bottom: 12px;
-  right: 14px;
+  position: absolute;
+  bottom: 8px;
+  right: 8px;
+  left: 8px;
   z-index: 7;
   display: flex;
-  flex-wrap: wrap-reverse;
+  flex-direction: row-reverse;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  overscroll-behavior-x: contain;
   gap: 6px;
-  justify-content: end;
-  max-width: 95vw;
   pointer-events: none;
+}
+.windowDock:has(.windowTab) {
+  pointer-events: auto;
+  padding: 5px;
+}
+.workArea:has(.windowTab) .zoom {
+  bottom: 68px;
+}
+.windowDock .windowTab {
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: min(170px, 100%);
+  box-shadow: 0 1px 5px #141c3422;
 }
 .windowDock[hidden],
 .windowDock [hidden] {
@@ -1209,4 +1231,213 @@ header.testing {
   width: auto;
   white-space: nowrap;
   padding: 0 7px;
+}
+.moving .token .pin {
+  rotate: -15deg;
+}
+.token .pin {
+  transition:
+    translate 0.14s,
+    rotate 0.14s;
+}
+.sidePane {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+}
+.sidePane.left {
+  width: min(var(--panelWidth, 208px), 36vw);
+}
+.sidePane.right {
+  width: min(var(--panelWidth, 302px), max(280px, 36vw));
+}
+.sidePane.collapsed {
+  width: 32px;
+}
+.sideScroll {
+  height: 100%;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.foldSide {
+  position: absolute;
+  top: 12px;
+  width: 28px;
+  height: 28px;
+  padding: 4px;
+  color: var(--muted);
+  z-index: 2;
+}
+.left .foldSide {
+  right: 4px;
+}
+.right .foldSide {
+  left: 4px;
+}
+.collapsed .foldSide {
+  left: 1px;
+  right: auto;
+}
+.splitter {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 5px;
+  touch-action: none;
+  cursor: col-resize;
+  z-index: 3;
+}
+.right .splitter {
+  left: 0;
+  right: auto;
+}
+.splitter:is(:hover, :active, :focus-visible) {
+  background: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.foldHeading {
+  user-select: none;
+  cursor: pointer;
+  gap: 5px;
+  padding: 0 10px;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.foldHeading button:first-child {
+  width: 18px;
+  padding: 0;
+}
+.foldHeading button svg {
+  width: 16px;
+}
+.foldHeading.folded + :is(div, p) {
+  display: none;
+}
+.foldHeading.minor {
+  height: 32px;
+  font-size: 12px;
+  color: var(--muted);
+  margin: -6px 0 6px;
+}
+.left .sideScroll > .foldHeading:first-child {
+  padding-right: 32px;
+}
+.right .sideScroll > .foldHeading:first-child,
+.right .globals > .foldHeading:first-child {
+  padding-left: 34px;
+  gap: 3px;
+}
+.right .sideScroll > .foldHeading:first-child > svg {
+  display: none;
+}
+.right .foldHeading button {
+  padding: 2px;
+}
+.left .palette {
+  grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+}
+.layers {
+  padding: 0 6px 18px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.treeRow {
+  display: flex;
+  align-items: center;
+  min-width: fit-content;
+  border-radius: 7px;
+}
+.treeRow button {
+  padding: 0 3px;
+  gap: 5px;
+  width: auto;
+  height: 32px;
+  flex: none;
+}
+.treeRow button svg {
+  width: 15px;
+  flex: none;
+}
+.treeRow .treeName {
+  flex: 1;
+  min-width: 55px;
+  padding: 0 6px;
+}
+.treeName span {
+  text-align: left;
+  white-space: nowrap;
+  width: 0;
+  flex: 1;
+}
+.treeRow input {
+  min-width: 80px;
+  flex: 1;
+}
+.folderTools {
+  display: none;
+}
+.treeRow:is(:hover, :focus-within) .folderTools {
+  display: flex;
+}
+.folderTools button {
+  padding: 0 2px;
+}
+.treeRoot {
+  text-align: center;
+  color: var(--muted);
+  font-size: 11px;
+  border: 1px dashed var(--line);
+  padding: 9px 2px;
+  margin-top: 8px;
+  border-radius: 6px;
+}
+.layers .dropTarget {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}
+@media (max-width: 1100px) {
+  .sidePane.left {
+    width: min(var(--panelWidth, 180px), 36vw);
+  }
+  .sidePane.right {
+    width: min(var(--panelWidth, 282px), max(280px, 36vw));
+  }
+  .sidePane.collapsed {
+    width: 32px;
+  }
+}
+@media (max-width: 950px) {
+  .sidePane.left {
+    position: absolute;
+    z-index: 8;
+    width: min(var(--panelWidth, 214px), 80vw);
+  }
+  .sidePane.left.collapsed {
+    width: 32px;
+  }
+  main:has(.left.opened) .windowDock {
+    bottom: 0;
+    left: 0;
+    right: 0;
+  }
+  main:has(.left.opened) .workArea:has(.windowTab) {
+    margin-bottom: 58px;
+  }
+  main:has(.left.opened) .workArea:has(.windowTab) .windowDock {
+    bottom: -56px;
+  }
+  main:has(.windowTab) .left.opened {
+    bottom: 60px;
+  }
+}
+@media (max-width: 760px) {
+  .sidePane.right {
+    position: absolute;
+    z-index: 8;
+    width: min(var(--panelWidth, 302px), 90vw);
+  }
+  .sidePane.right.collapsed {
+    width: 32px;
+  }
+  main:has(.windowTab) .right.opened {
+    bottom: 68px;
+  }
 }
